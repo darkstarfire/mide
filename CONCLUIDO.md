@@ -24,6 +24,9 @@ do usuário), e documentado no `ANDAMENTO.md` do repositório pai.
 | Cena de renderização | Desenha fundo + cada janela como retângulo com borda colorida pelo estado EWMH (software, sem OpenGL) | ✅ |
 | XWayland | Não inicia no backend X11 (apps X11 usam o próprio servidor X) | ✅ |
 | Ambiente dos filhos | `child_env` remove `WAYLAND_DISPLAY` no modo X11 para apps do `mide-ui` escolherem o caminho X11 | ✅ |
+| Decorações do servidor | Barra de título, botões fechar (X) e maximizar, borda colorida por estado EWMH, arraste de janela pela barra de título | ✅ |
+| Desbloqueio via property | Átomo `_MIDE_UNLOCK` na raiz; app de bloqueio define a property para solicitar desbloqueio | ✅ |
+| Conteúdo real das janelas | Captura via `XGetImage` e composição dentro da decoração do servidor | ✅ |
 
 ### Framework `mide-ui` (cliente X11)
 
@@ -34,6 +37,7 @@ do usuário), e documentado no `ANDAMENTO.md` do repositório pai.
 | Camadas | `Window::exclusive_zone(Edge, tamanho)` → `_NET_WM_STRUT_PARTIAL`; janelas de camada são `override-redirect` (barra/dock/overlay/canto); tipo EWMH (`DOCK`/`DESKTOP`/`NOTIFICATION`); forma de entrada via SHAPE (`Ui::input_area`) | ✅ |
 | Área de transferência | `CLIPBOARD`: `XSetSelectionOwner`, `SelectionRequest` (`TARGETS`/`UTF8_STRING`/`STRING`/`TEXT`), `SelectionNotify`, `SelectionClear` | ✅ |
 | Arrasto de arquivos | `Xdnd`: anuncia `XdndAware` (v5); trata `XdndEnter/Position/Drop/Leave/Finished`; `text/uri-list` entregue em `input().dropped` | ✅ |
+| App de bloqueio | `mide-lock`: janela overlay com campo de senha; define `_MIDE_UNLOCK` na raiz quando correto | ✅ |
 
 ### Testes validados no Xvfb `:99`
 - `xterm` adotado e reparentado dentro do compositor.
@@ -43,6 +47,9 @@ do usuário), e documentado no `ANDAMENTO.md` do repositório pai.
 - Atalho global `super+a` disparando ação no compositor.
 - Bloqueio/desbloqueio via `super+l`.
 - `MIDE_OUTPUT_SCALE=2` dobrando janelas.
+- Botão fechar (X) funciona; clique no botão fecha o xterm.
+- Conteúdo do xterm visível dentro da decoração do servidor (captura XGetImage).
+- Desbloqueio via `xprop -root -set _MIDE_UNLOCK 1`.
 
 ---
 
@@ -51,9 +58,7 @@ do usuário), e documentado no `ANDAMENTO.md` do repositório pai.
 | Item | Por que falta / impacto |
 |------|------------------------|
 | **Integração com `crate::render::Scene` do Smithay** | `Scene` depende de `GlesRenderer` (OpenGL ES), `smithay::output::Output`, `wl_surface`, etc. Não é viável no X11 sem reescrever grande parte do Smithay. A cena X11 de software (`x11_scene.rs` + `x11_render.rs`) é o substituto atual. |
-| **Conteúdo real das janelas clientes** | O compositor só desenha placeholders (borda/fundo). O conteúdo real é desenhado pelo próprio servidor X (janela cliente se autoregendo); o mide não compõe buffers dos clientes. |
-| **Decorações do lado do servidor** | Sem barra de título/bordas reais do mide; apenas placeholders. |
-| **App de senha da tela de bloqueio** | MVP desbloqueia com qualquer tecla; não há tela de senha gráfica. |
+| **Desempenho de XGetImage** | Recaptura todo o conteúdo de cada janela a cada quadro (~60 FPS). Para janelas grandes isso pode ser pesado. Faltaria rastreamento de dano parcial. |
 | **Escala por output** | Atualmente é por sessão inteira (`MIDE_OUTPUT_SCALE`), não por monitor. |
 | **Teclado na tela (on-screen keyboard)** | Não implementado. |
 | **Binários do DE (barra/dock/desktop)** | `mide-desktop`, `mide-dock`, `mide-bar`, etc. precisam ser compilados para aparecer no menu de inicialização do compositor. |
@@ -63,9 +68,9 @@ do usuário), e documentado no `ANDAMENTO.md` do repositório pai.
 
 ## Estado dos branches
 
-- `mide` (port-x11): 17 itens entregues, último commit `ce29302` (escala) — árvore limpa.
-- `mide-ui` (port-x11): 4 itens entregues, último commit `7d605d7` (Xdnd) — árvore limpa.
-- Repositório pai (port-x11): `ANDAMENTO.md` atualizado e gitlinks em `21bceec` — árvore limpa.
+- `mide` (port-x11): 19 itens entregues, último commit `855aecd` (XGetImage) — árvore limpa.
+- `mide-ui` (port-x11): 5 itens entregues, último commit `ee91751` (app de bloqueio) — árvore limpa.
+- Repositório pai (port-x11): `ANDAMENTO.md` atualizado e gitlinks — árvore limpa.
 
 ---
 
@@ -86,4 +91,4 @@ DISPLAY=:99 MIDE_BACKEND=x11 ./target/debug/mide
 
 ---
 
-**Conclusão:** o port X11 cobre o conjunto funcional mínimo para usar o `mide` como servidor de exibição X11 e rodar apps `mide-ui` nele (janela, foco, EWMH, camadas, clipboard, arrasto, atalhos, bloqueio, escala). O principal gap arquitetônico restante é a renderização composta com a cena Smithay/OpenGL, que exigiria um trabalho muito maior fora do escopo deste port.
+**Conclusão:** o port X11 cobre o conjunto funcional mínimo para usar o `mide` como servidor de exibição X11 e rodar apps `mide-ui` nele (janela, foco, EWMH, camadas, clipboard, arrasto, atalhos, bloqueio, escala, decorações, conteúdo real). O principal gap arquitetônico restante é a renderização composta com a cena Smithay/OpenGL, que exigiria um trabalho muito maior fora do escopo deste port.

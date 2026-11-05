@@ -284,14 +284,31 @@ Compositor (`mide`, branch `port-x11`):
 14. Cena de renderizacao desenha janelas clientes
 15. Tela de bloqueio X11
 16. Escala de saida fracionaria (MIDE_OUTPUT_SCALE)
+17. Decocoes do lado do servidor (barra de titulo, botoes fechar/maximizar, arrastre)
+18. Desbloqueio via property X11 (_MIDE_UNLOCK) para app de bloqueio
+19. Conteudo real de janelas clientes via XGetImage
 
 mide-ui (branch `port-x11`):
 1. Backend X11 minimo (janela, render, teclado, ponteiro)
 2. Camadas X11 (override-redirect, strut, shape)
 3. Area de transferencia X11 (CLIPBOARD)
 4. Arrasto de arquivos X11 (Xdnd)
+5. App de bloqueio de tela (mide-lock, exemplo)
 
-**Nao coberto (por enquanto):** integracao direta com `crate::render::Scene` (GlesRenderer/Wayland), app de senha da tela de bloqueio, escala por output (sessao inteira apenas).
+**Nao coberto (por enquanto):** integracao direta com `crate::render::Scene` (GlesRenderer/Wayland), escala por output (sessao inteira apenas), desempenho de XGetImage em janelas grandes, teclado na tela.
+
+## Em andamento
+
+Nenhuma tarefa em andamento.
+
+## Proximos passos possiveis
+
+| Tarefa | Descricao | Desafio |
+|--------|-----------|---------|
+| Desempenho XGetImage | Redesenho apenas de areas danificadas em vez de recapturar tudo | Rastreamento de dano por janela |
+| Tela de bloqueio com senha grafica | mide-lock integrado como app oficial do compositor | UX de senha e feedback visual |
+| Escalas por output | MIDE_OUTPUT_SCALE por monitor em vez de sessao inteira | Gerenciamento de multiplas saidas X11 |
+| Validacao em sessao real (:0) | Testar no display do usuario em vez de Xvfb | Risco de afetar a sessao atual |
 
 ## Arquivos criados no branch port-x11
 
@@ -315,7 +332,7 @@ mide-ui (branch `port-x11`):
 
 ---
 
-Ultima atualizacao: fases 1-17 no compositor e 1-4 no mide-ui concluidos e
+Ultima atualizacao: fases 1-19 no compositor e 1-5 no mide-ui concluidos e
 testados no Xvfb: conexao, janelas clientes, EWMH/struts, camadas, clipboard,
-atalhos globais, cena de renderizacao, tela de bloqueio, escala de saida e
-arrasto de arquivos (Xdnd).
+atalhos globais, cena de renderizacao, tela de bloqueio, escala de saida,
+decocoes do servidor, desbloqueio via property e conteudo real de janelas via XGetImage.
