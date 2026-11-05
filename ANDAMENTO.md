@@ -153,6 +153,43 @@ com um `xterm` aberto em seguida:
 - `EnterNotify` foca e traz a janela para o topo da pilha (`StackMode::ABOVE`)
 - `ButtonPress` no fundo tambem traz a subjanela clicada para o topo
 
+### Fase 11: Programas filhos sem `WAYLAND_DISPLAY` no backend X11
+
+**Arquivo:** `mide/src/compositor/main.rs` (atualizado)
+
+- Flag global `X11_BACKEND` definida na escolha do backend
+- `child_env()` remove `WAYLAND_DISPLAY` nesse modo; os apps do mide-ui
+  escolhem o caminho X11 automaticamente
+
+---
+
+## mide-ui: backend X11 minimo
+
+**Arquivos:** `mide-ui/Cargo.toml`, `mide-ui/src/kit/mod.rs`,
+`mide-ui/src/kit/app.rs`, `mide-ui/src/kit/x11.rs` (novo)
+
+- `x11rb = "0.13"` adicionado
+- `kit/x11.rs`: janela X11 comum, render tiny-skia -> `XPutImage`,
+  teclado (mapa de keysyms do servidor) e ponteiro, fechar por
+  `WM_DELETE_WINDOW`, titulo em `WM_NAME`/`_NET_WM_NAME`, `WM_CLASS`,
+  `_NET_WM_PID` e loop `calloop` a ~25 FPS
+- Redesenha apos cada evento de entrada para preservar a semantica do
+  Wayland (pressao e soltura em quadros separados)
+- `run()` escolhe X11 quando nao ha socket Wayland valido, ou com
+  `MIDE_GUI_BACKEND=x11`
+- `paint_window_background()` passou a ser `pub(super)`
+
+**Nao coberto (por enquanto):** camadas do compositor (barra, dock,
+overlay), arrasto de arquivos, teclado na tela e escalas fracionarias.
+
+### Teste do mide-ui no Xvfb
+
+- Exemplo `mide-ui-demo` abriu janela 900x560 com titulo e `WM_CLASS`
+  corretos e renderizacao identica ao Wayland (captura conferida)
+- Clique em "Controles" trocou a tela; digitacao em "Buscar" mostrou
+  `teste` com anel de foco e botao de limpar
+- Nenhum erro no log
+
 ---
 
 ## Como testar
@@ -177,6 +214,11 @@ Isso abre uma janela X11 com o mide renderizando um fundo com cor variando suave
 9. `f29ed6a` — Fase 8: XWayland desativado no backend X11
 10. `cef601f` — Fase 9: posicionamento em cascata
 11. `d4e9014` — Fase 10: foco ao passar o mouse e empilhamento
+12. `92ace7f` — Fase 11: programas filhos sem WAYLAND_DISPLAY
+
+## Commits no branch port-x11 (mide-ui/)
+
+1. `93be3b3` — backend X11 minimo do mide-ui
 
 ## O que ainda falta (proximos passos)
 
@@ -185,26 +227,31 @@ Isso abre uma janela X11 com o mide renderizando um fundo com cor variando suave
 | Tarefa | Descricao | Desafio |
 |--------|-----------|---------|
 | Integrar cena de renderizacao | Substituir o quadro de cor solida por `crate::render::Scene` | `Scene` depende de `GlesRenderer` do Smithay (Wayland-specific) |
-| Janelas X11 clientes | Suportar reparenting, `_NET_WM_STATE`, foco via `XSetInputFocus` | Protocolo X11 completamente diferente do Wayland |
-| Input X11 | Adaptar `input.rs` para eventos X11 (teclado, pointer, touch) | Usar eventos X11 em vez de Smithay `Seat` |
+| `_NET_WM_STATE` e struts | Maximizar, tela cheia e reservar area para barra/dock | Convencoes EWMH |
+| Input do compositor | Adaptar `input.rs` para eventos X11 (atalhos globais via `XGrabKey`) | Usar eventos X11 em vez de Smithay `Seat` |
 
 ### Prioridade media
 
 | Tarefa | Descricao | Desafio |
 |--------|-----------|---------|
-| mide-ui cliente X11 | Adaptar `mide-ui` para usar toolkit de cliente X11 | Substituir `smithay-client-toolkit` |
-| Protocolos Wayland | Substituir xdg-shell, wlr-layer-shell, seat, output, shm, etc. | Nao ha equivalente direto no X11 para muitos protocolos |
+| Camadas no mide-ui | Barra, dock, overlay e dropdown no backend X11 | Sem wlr-layer-shell no X11; usar janelas override-redirect + struts |
+| Area de transferencia | Substituir `wl_data_device` por selecao X11 | `XSelection`/`Xdnd` |
 | Tela de bloqueio | `ext-session-lock-v1` nao tem equivalente no X11 | Mecanismo alternativo necessario |
-| Area de transferencia | `wl_data_device` precisa de substituto X11 | `XSelection` ou similar |
+| Escalas fracionarias | `wp_fractional_scale_v1` no X11 | Sem equivalente direto |
 
 ## Arquivos criados no branch port-x11
 
 - `mide/src/compositor/x11_backend.rs` — backend X11 completo (conexao, janela, eventos, renderizacao)
 - `mide/src/compositor/x11_render.rs` — renderizacao X11 via XPutImage
+- `mide/src/compositor/x11_scene.rs` — cena X11 (janelas clientes, saida)
+- `mide-ui/src/kit/x11.rs` — cliente X11 minimo do mide-ui
 
 ## Arquivos modificados no branch port-x11
 
-- `mide/src/compositor/main.rs` — modulo x11_backend/x11_render, suporte a MIDE_BACKEND=x11
+- `mide/src/compositor/main.rs` — modulos x11, suporte a MIDE_BACKEND=x11 e ambiente dos filhos
+- `mide-ui/src/kit/app.rs` — `run()` escolhe X11 quando nao ha Wayland
+- `mide-ui/src/kit/mod.rs` — registra o modulo x11
+- `mide-ui/Cargo.toml` — dependencia x11rb
 - `mide/Cargo.toml` — dependencias glow e raw-window-handle
 
 ## Relatorios relacionados
@@ -214,4 +261,6 @@ Isso abre uma janela X11 com o mide renderizando um fundo com cor variando suave
 
 ---
 
-Ultima atualizacao: Fase 3 concluida. O backend X11 abre uma janela e renderiza frames continuamente.
+Ultima atualizacao: fases 1-11 no compositor e backend X11 minimo do mide-ui
+concluidos e testados no Xvfb. Proximo passo natural: `_NET_WM_STATE`/struts no
+compositor e camadas (barra/dock) no mide-ui.
