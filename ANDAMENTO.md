@@ -161,6 +161,28 @@ com um `xterm` aberto em seguida:
 - `child_env()` remove `WAYLAND_DISPLAY` nesse modo; os apps do mide-ui
   escolhem o caminho X11 automaticamente
 
+### Fase 12: EWMH (`_NET_WM_STATE` e struts)
+
+**Arquivo:** `mide/src/compositor/x11_backend.rs` (reescrito em torno de
+um `Shared` com conexao, atomos, cena e estado de gerenciamento)
+
+- Atomos EWMH internados; na raiz: `_NET_SUPPORTED`,
+  `_NET_CLIENT_LIST`, `_NET_ACTIVE_WINDOW`, `_NET_WORKAREA` e
+  `_NET_SUPPORTING_WM_CHECK` (janela auxiliar + `_NET_WM_NAME`)
+- `_NET_WM_STATE` por `ClientMessage`: maximizar vertical/horizontal e
+  tela cheia, com a geometria original guardada e restaurada
+- Estado inicial `_NET_WM_STATE` lido na adocao da janela
+- `_NET_CLOSE_WINDOW` envia `WM_DELETE_WINDOW` ao cliente
+- `_NET_WM_STRUT`/`_NET_WM_STRUT_PARTIAL` de janelas de camada
+  (override-redirect) recalculam a area util publicada em
+  `_NET_WORKAREA`; maximizar usa essa area
+- `ConfigureRequest` de janela maximizada/em tela cheia e ignorado
+
+**Testes no Xvfb:** com uma barra de teste reservando 32 px embaixo,
+`_NET_WORKAREA` virou `0,0 1024x736`; maximizar o `xterm` deu
+`1024x736+0,0`; tela cheia deu `1024x768+0,0`; remover os estados
+restaurou a geometria original.
+
 ---
 
 ## mide-ui: backend X11 minimo
@@ -215,10 +237,14 @@ Isso abre uma janela X11 com o mide renderizando um fundo com cor variando suave
 10. `cef601f` — Fase 9: posicionamento em cascata
 11. `d4e9014` — Fase 10: foco ao passar o mouse e empilhamento
 12. `92ace7f` — Fase 11: programas filhos sem WAYLAND_DISPLAY
+13. `a804741` — Fase 12: EWMH (`_NET_WM_STATE` e struts)
+14. `c8780c4` — Fase 13: atalhos globais (`XGrabKey`)
 
 ## Commits no branch port-x11 (mide-ui/)
 
 1. `93be3b3` — backend X11 minimo do mide-ui
+2. `ee5183c` — camadas X11 (override-redirect, strut, shape)
+3. `8d89a25` — area de transferencia X11 (CLIPBOARD)
 
 ## O que ainda falta (proximos passos)
 
@@ -227,17 +253,14 @@ Isso abre uma janela X11 com o mide renderizando um fundo com cor variando suave
 | Tarefa | Descricao | Desafio |
 |--------|-----------|---------|
 | Integrar cena de renderizacao | Substituir o quadro de cor solida por `crate::render::Scene` | `Scene` depende de `GlesRenderer` do Smithay (Wayland-specific) |
-| `_NET_WM_STATE` e struts | Maximizar, tela cheia e reservar area para barra/dock | Convencoes EWMH |
-| Input do compositor | Adaptar `input.rs` para eventos X11 (atalhos globais via `XGrabKey`) | Usar eventos X11 em vez de Smithay `Seat` |
 
 ### Prioridade media
 
 | Tarefa | Descricao | Desafio |
 |--------|-----------|---------|
-| Camadas no mide-ui | Barra, dock, overlay e dropdown no backend X11 | Sem wlr-layer-shell no X11; usar janelas override-redirect + struts |
-| Area de transferencia | Substituir `wl_data_device` por selecao X11 | `XSelection`/`Xdnd` |
 | Tela de bloqueio | `ext-session-lock-v1` nao tem equivalente no X11 | Mecanismo alternativo necessario |
 | Escalas fracionarias | `wp_fractional_scale_v1` no X11 | Sem equivalente direto |
+| Arrasto de arquivos | DnD entre apps X11 | `Xdnd` |
 
 ## Arquivos criados no branch port-x11
 
@@ -261,6 +284,6 @@ Isso abre uma janela X11 com o mide renderizando um fundo com cor variando suave
 
 ---
 
-Ultima atualizacao: fases 1-11 no compositor e backend X11 minimo do mide-ui
-concluidos e testados no Xvfb. Proximo passo natural: `_NET_WM_STATE`/struts no
-compositor e camadas (barra/dock) no mide-ui.
+Ultima atualizacao: fases 1-13 no compositor e backend X11 minimo do mide-ui
+(conexao, janelas clientes, EWMH/struts, camadas, clipboard e atalhos
+globais) concluidos e testados no Xvfb.
