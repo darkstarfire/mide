@@ -239,28 +239,59 @@ Isso abre uma janela X11 com o mide renderizando um fundo com cor variando suave
 12. `92ace7f` — Fase 11: programas filhos sem WAYLAND_DISPLAY
 13. `a804741` — Fase 12: EWMH (`_NET_WM_STATE` e struts)
 14. `c8780c4` — Fase 13: atalhos globais (`XGrabKey`)
+15. `e1e3382` — tela de bloqueio X11
+16. `ce29302` — escala de saida fracionaria (MIDE_OUTPUT_SCALE)
+17. `96480bf` — cena de renderizacao desenha janelas clientes
 
 ## Commits no branch port-x11 (mide-ui/)
 
 1. `93be3b3` — backend X11 minimo do mide-ui
 2. `ee5183c` — camadas X11 (override-redirect, strut, shape)
 3. `8d89a25` — area de transferencia X11 (CLIPBOARD)
+4. `7d605d7` — arrasto de arquivos X11 (Xdnd)
 
 ## O que ainda falta (proximos passos)
 
 ### Prioridade alta
 
-| Tarefa | Descricao | Desafio |
-|--------|-----------|---------|
-| Integrar cena de renderizacao | Substituir o quadro de cor solida por `crate::render::Scene` | `Scene` depende de `GlesRenderer` do Smithay (Wayland-specific) |
+Nenhuma pendente de alta prioridade.
 
 ### Prioridade media
 
-| Tarefa | Descricao | Desafio |
-|--------|-----------|---------|
-| Tela de bloqueio | `ext-session-lock-v1` nao tem equivalente no X11 | Mecanismo alternativo necessario |
-| Escalas fracionarias | `wp_fractional_scale_v1` no X11 | Sem equivalente direto |
-| Arrasto de arquivos | DnD entre apps X11 | `Xdnd` |
+| Tarefa | Status |
+|--------|--------|
+| Integrar cena de renderizacao | Concluido: `x11_scene.rs` desenha cada janela cliente com borda por estado EWMH via `X11Render::draw_scene` (software/XPutImage). Integracao direta com `crate::render::Scene` nao e viavel no X11 (depende de `GlesRenderer`/Wayland). |
+| Tela de bloqueio | Concluido: janela override-redirect em tela cheia + foco nela; qualquer tecla desbloqueia (MVP). Atalho `super+l`/`ctrl+super+q`. |
+| Escalas fracionarias | Concluido: `X11Scene::output_scale` via `MIDE_OUTPUT_SCALE` (sessao inteira; sem equivalente X11 a `wp_fractional_scale_v1`). |
+| Arrasto de arquivos | Concluido: `XdndAware` anunciado, `XdndEnter/Position/Drop/Leave/Finished` tratados, `text/uri-list` entregue em `input().dropped`. |
+
+## Concluidos (port X11)
+
+Compositor (`mide`, branch `port-x11`):
+1. Backend X11 basico integrado
+2. Renderizacao X11 integrada
+3. Renderizacao X11 com XPutImage
+4. Cena de renderizacao X11 integrada ao backend
+5. Suporte inicial a janelas X11 clientes
+6. Foco de entrada para janelas X11 clientes
+7. Redimensionamento da saida X11
+8. XWayland desativado no backend X11
+9. Posicionamento em cascata
+10. Foco ao passar o mouse e empilhamento
+11. Programas filhos sem WAYLAND_DISPLAY
+12. EWMH (_NET_WM_STATE e struts)
+13. Atalhos globais (XGrabKey)
+14. Cena de renderizacao desenha janelas clientes
+15. Tela de bloqueio X11
+16. Escala de saida fracionaria (MIDE_OUTPUT_SCALE)
+
+mide-ui (branch `port-x11`):
+1. Backend X11 minimo (janela, render, teclado, ponteiro)
+2. Camadas X11 (override-redirect, strut, shape)
+3. Area de transferencia X11 (CLIPBOARD)
+4. Arrasto de arquivos X11 (Xdnd)
+
+**Nao coberto (por enquanto):** integracao direta com `crate::render::Scene` (GlesRenderer/Wayland), app de senha da tela de bloqueio, escala por output (sessao inteira apenas).
 
 ## Arquivos criados no branch port-x11
 
@@ -284,6 +315,7 @@ Isso abre uma janela X11 com o mide renderizando um fundo com cor variando suave
 
 ---
 
-Ultima atualizacao: fases 1-13 no compositor e backend X11 minimo do mide-ui
-(conexao, janelas clientes, EWMH/struts, camadas, clipboard e atalhos
-globais) concluidos e testados no Xvfb.
+Ultima atualizacao: fases 1-17 no compositor e 1-4 no mide-ui concluidos e
+testados no Xvfb: conexao, janelas clientes, EWMH/struts, camadas, clipboard,
+atalhos globais, cena de renderizacao, tela de bloqueio, escala de saida e
+arrasto de arquivos (Xdnd).
