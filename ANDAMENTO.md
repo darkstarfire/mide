@@ -138,6 +138,21 @@ com um `xterm` aberto em seguida:
 - `xwininfo` confirmou que a janela do mide e o unico filho da raiz, com o
   `xterm` reparentado dentro dela
 
+### Fase 9: Posicionamento em cascata
+
+**Arquivo:** `mide/src/compositor/x11_backend.rs` (atualizado)
+
+- `adopt_window()` posiciona novas janelas em cascata (40 px de deslocamento,
+  ciclo de 8 posicoes) em vez de empilhar todas em `(0, 0)`
+
+### Fase 10: Foco ao passar o mouse e empilhamento
+
+**Arquivo:** `mide/src/compositor/x11_backend.rs` (atualizado)
+
+- Seleciona `ENTER_WINDOW` nas janelas adotadas
+- `EnterNotify` foca e traz a janela para o topo da pilha (`StackMode::ABOVE`)
+- `ButtonPress` no fundo tambem traz a subjanela clicada para o topo
+
 ---
 
 ## Como testar
@@ -160,6 +175,8 @@ Isso abre uma janela X11 com o mide renderizando um fundo com cor variando suave
 7. `11b07fa` — Fase 6: foco de entrada para janelas X11 clientes
 8. `8aa0f95` — Fase 7: redimensionamento da saida X11
 9. `f29ed6a` — Fase 8: XWayland desativado no backend X11
+10. `cef601f` — Fase 9: posicionamento em cascata
+11. `d4e9014` — Fase 10: foco ao passar o mouse e empilhamento
 
 ## O que ainda falta (proximos passos)
 
