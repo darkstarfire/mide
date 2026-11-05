@@ -287,6 +287,7 @@ Compositor (`mide`, branch `port-x11`):
 17. Decocoes do lado do servidor (barra de titulo, botoes fechar/maximizar, arrastre)
 18. Desbloqueio via property X11 (_MIDE_UNLOCK) para app de bloqueio
 19. Conteudo real de janelas clientes via XGetImage
+20. Gerenciamento de janelas WM (Alt+Tab, minimizar/restaurar, show desktop)
 
 mide-ui (branch `port-x11`):
 1. Backend X11 minimo (janela, render, teclado, ponteiro)
@@ -309,6 +310,25 @@ Nenhuma tarefa em andamento.
 | Tela de bloqueio com senha grafica | mide-lock integrado como app oficial do compositor | UX de senha e feedback visual |
 | Escalas por output | MIDE_OUTPUT_SCALE por monitor em vez de sessao inteira | Gerenciamento de multiplas saidas X11 |
 | Validacao em sessao real (:0) | Testar no display do usuario em vez de Xvfb | Risco de afetar a sessao atual |
+
+---
+
+### Fase 20: Gerenciamento de janelas WM (Alt+Tab, minimizar, show desktop)
+
+**Arquivo:** `mide/src/compositor/x11_backend.rs` (atualizado)
+
+- `LayoutState` ganhou o campo `minimized: Vec<xproto::Window>` para rastrear janelas minimizadas
+- `switch_windows(forward)`: alterna para a proxima (Alt+Tab) ou anterior (Alt+Shift+Tab) janela mapeada, usando a ordem de adocao e o `active` como referencia
+- `minimize_window(window)`: desmapeia a janela (`XUnmapWindow`) e adiciona à lista de minimizadas; limpa `active` se for a janela focada
+- `restore_window(window)`: remove da lista de minimizadas, remapeia (`XMapWindow`) e foca a janela
+- `show_desktop()`: minimiza todas as janelas mapeadas (equivalente a Super+D)
+- `restore_all()`: restaura todas as janelas minimizadas (sair do show desktop)
+- `toggle_maximize_window(action)`: alterna maximizar/restaurar da janela com foco, respeitando `Action::Maximize`, `Action::Unmaximize` e `Action::ToggleMaximize`
+- O `handle_event` intercepta as ações de janela antes de chamar `run_action()` (que e Wayland-specifico), roteando `SwitchWindows`, `SwitchWindowsBack`, `Maximize`, `Unmaximize`, `ToggleMaximize`, `Minimize` e `ShowDesktop` para as funcoes X11 correspondentes
+
+**Configuracao:** os atalhos ja existiam em `config.rs` (`alt+tab`, `alt+shift+tab`, `super+tab`, `super+shift+tab`, `super+up`, `super+down`, `alt+f10`, `super+h`, `super+d`); agora sao tratados no backend X11.
+
+---
 
 ## Arquivos criados no branch port-x11
 
