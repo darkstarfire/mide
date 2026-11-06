@@ -369,8 +369,48 @@ Todos os 29 programas do DE foram adicionados como `[[bin]]` separados no Cargo.
 | mide-about | Janela "Sobre este computador" |
 
 O `spawn_client()` encontra os binários ao lado do executável do mide ou no `PATH`.
-No backend X11, apps Wayland (mide-bar, mide-dock, etc.) falham com "NoCompositor"
-porque nao ha servidor Wayland — esperado. Apps X11 externos funcionam normalmente.
+
+**Suporte a programas nativos no backend X11:**
+
+| Programa | Status no X11 | Motivo |
+|----------|--------------|--------|
+| mide-terminal | Funciona | App X11 externo, adotado pelo WM |
+| mide-screenshot | Funciona | App X11 externo |
+| mide-search | Funciona | App X11 externo |
+| mide-launcher | Funciona | App X11 externo |
+| mide-settings | Funciona | App X11 externo |
+| mide-files | Funciona | App X11 externo |
+| mide-calculator | Funciona | App X11 externo |
+| mide-code | Funciona | App X11 externo |
+| mide-writer | Funciona | App X11 externo |
+| mide-player | Funciona | App X11 externo |
+| mide-install | Funciona | App X11 externo |
+| mide-new | Funciona | App X11 externo |
+| mide-chooser | Funciona | App X11 externo |
+| mide-screencast-picker | Funciona | App X11 externo |
+| mide-screenshot-editor | Funciona | App X11 externo |
+| mide-lock | Funciona | App X11 externo |
+| mide-askpass | Funciona | App X11 externo |
+| mide-sudo | Funciona | App X11 externo |
+| mide-logs | Funciona | App X11 externo |
+| mide-ctl | Funciona | App X11 externo |
+| mide-about | Funciona | App X11 externo |
+| mide-desktop | Pulado | Cliente Wayland layer-shell (sem servidor Wayland no X11) |
+| mide-dock | Pulado | Cliente Wayland layer-shell |
+| mide-bar | Pulado | Cliente Wayland layer-shell |
+| mide-notifications | Pulado | Cliente Wayland + D-Bus |
+| mide-keyboard | Pulado | Usa input-method-v2 (sem equivalente X11) |
+| mide-polkit-agent | Pulado | Cliente Wayland |
+| mide-portal | Pulado | Cliente Wayland |
+| mide-login | Pulado | Cliente Wayland (greetd) |
+
+**O que falta para cobertura completa:**
+1. Reescrever mide-bar, mide-dock, mide-desktop para usar o caminho X11 do `mide-ui::kit::x11` (override-redirect + strut + SHAPE) em vez de layer-shell Wayland
+2. Reescrever mide-notifications como janela X11 normal
+3. mide-keyboard: sem equivalente X11 para input-method-v2 (desabilitado no X11)
+4. mide-portal, mide-login: dependem de protocolos Wayland específicos
+
+Apps X11 externos (xterm, firefox, etc.) funcionam normalmente: são adotados pelo WM X11 com posicionamento em cascata, Alt+Tab, minimizar, show desktop, etc.
 
 ---
 
@@ -397,8 +437,9 @@ porque nao ha servidor Wayland — esperado. Apps X11 externos funcionam normalm
 ---
 
 Ultima atualizacao: fases 1-20 no compositor (incluindo WM: Alt+Tab, minimizar, show
-desktop), todos os 29 programas do mide compilados como bins separados, e 1-5 no
-mide-ui concluidos e testados no Xvfb: conexao, janelas clientes, EWMH/struts,
-camadas, clipboard, atalhos globais, cena de renderizacao, tela de bloqueio,
-escala de saida, decocoes do servidor, desbloqueio via property e conteudo real
-de janelas via XGetImage.
+desktop), DISPLAY e MIDE_BACKEND definidos para filhos, filtros de clientes
+Wayland-exclusivos, todos os 29 programas do mide compilados como bins separados,
+e 1-5 no mide-ui concluidos e testados no Xvfb: conexao, janelas clientes,
+EWMH/struts, camadas, clipboard, atalhos globais, cena de renderizacao, tela de
+bloqueio, escala de saida, decocoes do servidor, desbloqueio via property e
+conteudo real de janelas via XGetImage.
