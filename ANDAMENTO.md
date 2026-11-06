@@ -330,6 +330,50 @@ Nenhuma tarefa em andamento.
 
 ---
 
+### Compilacao de todos os programas do mide
+
+**Arquivo:** `mide/Cargo.toml` (atualizado)
+
+Todos os 29 programas do DE foram adicionados como `[[bin]]` separados no Cargo.toml:
+
+| Programa | Funcao |
+|----------|--------|
+| mide-desktop | Area de trabalho (icones) |
+| mide-dock | Dock lateral |
+| mide-bar | Barra superior |
+| mide-notifications | Servidor de notificacoes |
+| mide-keyboard | Teclado na tela |
+| mide-portal | Portal desktop (FileChooser, etc.) |
+| mide-polkit-agent | Agente de autenticacao polkit |
+| mide-terminal | Terminal |
+| mide-screenshot | Captura de tela |
+| mide-search | Buscador (Spotlight-style) |
+| mide-launcher | Launcher de aplicativos |
+| mide-settings | Configuracoes do sistema |
+| mide-files | Gerenciador de arquivos |
+| mide-calculator | Calculadora |
+| mide-code | Editor de codigo |
+| mide-login | Tela de login (greetd) |
+| mide-writer | Editor de texto |
+| mide-player | Player de video |
+| mide-install | Instalador do sistema |
+| mide-new | Criador de apps mide-ui |
+| mide-chooser | Seletor de arquivos para portais |
+| mide-screencast-picker | Seletor de captura de tela |
+| mide-screenshot-editor | Editor de capturas |
+| mide-lock | Tela de bloqueio |
+| mide-askpass | Janela de senha admin |
+| mide-sudo | Sudo com interface grafica |
+| mide-logs | Visualizador de logs |
+| mide-ctl | Controle do compositor via socket |
+| mide-about | Janela "Sobre este computador" |
+
+O `spawn_client()` encontra os binários ao lado do executável do mide ou no `PATH`.
+No backend X11, apps Wayland (mide-bar, mide-dock, etc.) falham com "NoCompositor"
+porque nao ha servidor Wayland — esperado. Apps X11 externos funcionam normalmente.
+
+---
+
 ## Arquivos criados no branch port-x11
 
 - `mide/src/compositor/x11_backend.rs` — backend X11 completo (conexao, janela, eventos, renderizacao)
@@ -352,7 +396,9 @@ Nenhuma tarefa em andamento.
 
 ---
 
-Ultima atualizacao: fases 1-19 no compositor e 1-5 no mide-ui concluidos e
-testados no Xvfb: conexao, janelas clientes, EWMH/struts, camadas, clipboard,
-atalhos globais, cena de renderizacao, tela de bloqueio, escala de saida,
-decocoes do servidor, desbloqueio via property e conteudo real de janelas via XGetImage.
+Ultima atualizacao: fases 1-20 no compositor (incluindo WM: Alt+Tab, minimizar, show
+desktop), todos os 29 programas do mide compilados como bins separados, e 1-5 no
+mide-ui concluidos e testados no Xvfb: conexao, janelas clientes, EWMH/struts,
+camadas, clipboard, atalhos globais, cena de renderizacao, tela de bloqueio,
+escala de saida, decocoes do servidor, desbloqueio via property e conteudo real
+de janelas via XGetImage.
