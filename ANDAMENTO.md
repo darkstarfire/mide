@@ -395,20 +395,22 @@ O `spawn_client()` encontra os binários ao lado do executável do mide ou no `P
 | mide-logs | Funciona | App X11 externo |
 | mide-ctl | Funciona | App X11 externo |
 | mide-about | Funciona | App X11 externo |
-| mide-desktop | Pulado | Cliente Wayland layer-shell (sem servidor Wayland no X11) |
-| mide-dock | Pulado | Cliente Wayland layer-shell |
-| mide-bar | Pulado | Cliente Wayland layer-shell |
-| mide-notifications | Pulado | Cliente Wayland + D-Bus |
-| mide-keyboard | Pulado | Usa input-method-v2 (sem equivalente X11) |
+| mide-desktop | Funciona | Janela de camada X11 pelo kit (testado no Xvfb: ícones da área de trabalho) |
+| mide-dock | Funciona, parcial | Janelas X11 pela abstração: dock, dicas e menu da pilha testados no Xvfb; ampliação, pulo e ocultar não testados (ampliação está desligada na configuração de teste) |
+| mide-bar | Funciona | Janela de camada X11 pela abstração `shell::surface`: barra, menus (com clique fora), dicas (testado no Xvfb) |
+| mide-notifications | Funciona | Janela de camada X11 (override-redirect), mesmo visual (testado no Xvfb) |
+| mide-keyboard | Funciona, em teste | Usa input-method-v2 no Wayland; no X11 é um app do kit numa faixa embaixo, digitando por XTEST (`Session::type_keysym`). Sempre aberto (sem saber de campo de texto) |
 | mide-polkit-agent | Pulado | Cliente Wayland |
-| mide-portal | Pulado | Cliente Wayland |
-| mide-login | Pulado | Cliente Wayland (greetd) |
+| mide-portal | Funciona, só no mide | Só D-Bus; fora da sessão do mide não sobe (como antes, para não tirar o portal do outro desktop) |
+| mide-login | Não se aplica | Greeter do greetd: só existe na sessão DRM, não num X11 |
 
 **O que falta para cobertura completa:**
-1. Reescrever mide-bar, mide-dock, mide-desktop para usar o caminho X11 do `mide-ui::kit::x11` (override-redirect + strut + SHAPE) em vez de layer-shell Wayland
-2. Reescrever mide-notifications como janela X11 normal
-3. mide-keyboard: sem equivalente X11 para input-method-v2 (desabilitado no X11)
-4. mide-portal, mide-login: dependem de protocolos Wayland específicos
+1. Testes com o usuário na sessão real (Wayland não foi exercitado nesta etapa; só compilou).
+2. Dock: ampliação, pulo ao abrir e ocultar inteligente no X11 (o `peek` só recebe ponteiro se a dock estiver escondida).
+3. Teclado no X11: acentos segurando a letra, teclas de atalho (ctrl+z...) e o modo flutuante ainda não existem; digitar depende de o layout do servidor ter a tecla.
+4. Fundo: no X11 as barras compõem sobre a cor do tema (sem o vidro do compositor).
+
+Ficou pronto nesta etapa: `mide-notifications` no X11 (mesmo núcleo de banners, janela X11 em vez de camada Wayland) e o `mide-desktop` (já usava o kit). O `mide-portal` roda no X11 (só D-Bus) e fica desligado fora da sessão do mide por decisão. O `mide-login` não se aplica.
 
 Apps X11 externos (xterm, firefox, etc.) funcionam normalmente: são adotados pelo WM X11 com posicionamento em cascata, Alt+Tab, minimizar, show desktop, etc.
 
