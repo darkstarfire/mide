@@ -447,3 +447,10 @@ e 1-5 no mide-ui concluidos e testados no Xvfb: conexao, janelas clientes,
 EWMH/struts, camadas, clipboard, atalhos globais, cena de renderizacao, tela de
 bloqueio, escala de saida, decocoes do servidor, desbloqueio via property e
 conteudo real de janelas via XGetImage.
+## Port X11: kit recriado e teste da dock (2026-11-10)
+
+- `mide-ui` (port-x11): `kit::x11_layer` (camadas, borda reservada, forma, XTEST), laço X11 do kit (`kit::run` sem Wayland), `MIDE_SOCKET` no controle e recusa de área de trabalho e tela de bloqueio no X11. Commits `5383fa4`, `62dc913`, `5789c81`.
+- Teclado na tela no X11 validado no `:65`: acentos, Ctrl+c e desenho da faixa.
+- Dock no X11 validada no `:65`: coberta com uma janela, desce de 703 para 773; livre, volta a 703 e `dock_covered` acompanha.
+- O `no` do teste anterior era do teste: o compositor reposiciona a janela adotada em cascata (80,80), então ela não cobria a dock. O teste precisa mover a janela depois de adotada.
+- Pendente: transparência real (`MIDE_X11_ARGB=1`) com compositor de verdade; menus, dicas e notificações da barra no X11; causa da tela branca no `:0`.
