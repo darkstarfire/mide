@@ -407,7 +407,7 @@ O `spawn_client()` encontra os binários ao lado do executável do mide ou no `P
 **O que falta para cobertura completa:**
 1. Testes com o usuário na sessão real (Wayland não foi exercitado nesta etapa; só compilou).
 2. Dock no X11: ocultar inteligente validado (com xterm cobrindo a dock, a dock desce; ao fechar, volta). Ampliação e pulo validados no Xvfb. A faixa de revelação (`peek`) validada: com a dock escondida, o ponteiro na borda de baixo a traz de volta.
-3. Teclado no X11: Shift validado (`A` com estado de Shift). Acentos segurando a letra, atalhos Ctrl (a barra de atalhos não existe no app X11) e o modo flutuante ainda não existem.
+3. Teclado no X11: Shift e acentos validados (segurar a letra abre as variações; soltar sobre uma digita o acento, com tecla remapeada quando o layout não tem o caractere). Atalhos Ctrl (a barra de atalhos não existe no app X11) e o modo flutuante ainda não existem.
 4. Fundo: no X11 as barras compõem sobre a cor do tema (sem o vidro do compositor).
 
 Corrigido nesta rodada: o cliente de controle (`mide-ui`) montava o socket só com `WAYLAND_DISPLAY`, que o X11 não passa aos filhos; agora usa `MIDE_SOCKET` (e os filhos X11 recebem essa variável). Isso fazia o `mide-ctl` falhar e a dock nunca saber de janela por cima.
