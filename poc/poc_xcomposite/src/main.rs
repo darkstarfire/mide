@@ -180,10 +180,26 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
         Err(e) => {
-            eprintln!("erro: {e}");
-            ExitCode::FAILURE
+            let msg = e.to_string();
+            if let Some(motivo) = msg.strip_prefix(RECUSA) {
+                println!("RECUSADO: {motivo}");
+                println!("o mide não usa cópia pela CPU como fallback: sem GL de hardware, o caminho X11 composto fica desligado");
+                ExitCode::from(2)
+            } else {
+                eprintln!("erro: {msg}");
+                ExitCode::FAILURE
+            }
         }
     }
+}
+
+/// Prefixo de erro para "esta máquina não pode usar o caminho" (não é bug).
+const RECUSA: &str = "recusa: ";
+
+/// Renderização por software (Mesa llvmpipe/softpipe, swrast): não importa pixmap de X.
+fn renderizador_de_software(renderer: &str) -> bool {
+    let r = renderer.to_ascii_lowercase();
+    ["llvmpipe", "softpipe", "swrast", "software"].iter().any(|m| r.contains(m))
 }
 
 fn frames_arg() -> u32 {
@@ -395,8 +411,16 @@ fn run() -> Res<bool> {
     println!("GL: {version} | {renderer}");
     let glsl = gl_string(gl::SHADING_LANGUAGE_VERSION);
     println!("GLSL: {glsl} (esta PoC usa pipeline fixa, sem shaders)");
+    // Política (decisão de 2026-11-17): sem GL de hardware não há caminho composto.
+    // Nada de XGetImage/XShmGetImage como fallback.
+    if renderizador_de_software(&renderer) {
+        return Err(format!(
+            "{RECUSA}renderização por software ({renderer}); é preciso um driver Mesa/GL de hardware"
+        )
+        .into());
+    }
     if !exts.split_whitespace().any(|e| e == "GL_OES_EGL_image") {
-        return Err("GL_OES_EGL_image ausente: sem caminho pixmap→textura por EGL".into());
+        return Err(format!("{RECUSA}GL_OES_EGL_image ausente: sem pixmap→textura por EGL").into());
     }
     let create_image: FnCreateImageKhr =
         unsafe { std::mem::transmute(proc_addr("eglCreateImageKHR")) };
@@ -417,7 +441,11 @@ fn run() -> Res<bool> {
         )
     };
     if image.is_null() {
-        return Err(egl_err("eglCreateImageKHR(EGL_NATIVE_PIXMAP_KHR) falhou"));
+        return Err(format!(
+            "{RECUSA}o driver não importa pixmap do X (eglCreateImageKHR: {})",
+            egl_err("falhou")
+        )
+        .into());
     }
     let mut tex = 0u32;
     unsafe {
