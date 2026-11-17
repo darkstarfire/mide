@@ -545,3 +545,27 @@ Pendências ao fim desta fase:
 - Clippy: avisos antigos do workspace ainda existem (a maioria já estava lá); só os do código novo do X11 foram limpos.
 - Arrasto sob KWin, cantos, menus, dicas e notificações no X11: não testados em ambiente real.
 - Transparência real: depende de um compositor X11 que misture o alfa.
+
+## Fase 7 (PoC): XComposite + EGL, parada no checkpoint 1 (2026-11-17)
+
+Crate isolado `mide/poc/poc_xcomposite` (fora do workspace do mide, sem mudar o compositor nem o kit). Pipeline: janela-fonte ARGB redirecionada, `XCompositeNameWindowPixmap`, `eglCreateImageKHR(EGL_NATIVE_PIXMAP_KHR)` + `glEGLImageTargetTexture2DOES`, quad em pipeline fixa (`glBegin`/`glTexCoord2f`/`glVertex2f`, sem shaders, sem VAO/FBO), blend pré-multiplicado, leitura do framebuffer para conferir a transparência. Sem `XGetImage`.
+
+Resultado:
+- NVIDIA GT 1030 no `:0` (`__EGL_VENDOR_LIBRARY_FILENAMES=.../10_nvidia.json`), EGL pelo platform Xlib: PASS. Metade semitransparente sai `80 40 20 80`, metade opaca `00 00 ff ff`, e a fonte que muda para verde aparece no destino. O driver entrega GL 4.6 de compatibilidade (o `MESA_GL_VERSION_OVERRIDE` só vale no Mesa), então este teste não prova o perfil 2.1 por si só.
+- Mesa com `MESA_GL_VERSION_OVERRIDE=2.1` (llvmpipe, Xvfb e `:0`): o contexto sobe em GL 2.1, mas `eglCreateImageKHR(EGL_NATIVE_PIXMAP_KHR)` falha (`0x300c`). A causa provável é a falta de DRI3 (o Mesa avisa "failed to create dri2 screen" e cai em llvmpipe), mas não confirmei a causa exata. Sem a importação, não há caminho dentro do GL 2.1 sem cópia pela CPU.
+- Redireção Manual é recusada no `:0` (`BadAccess`), porque o `xfwm4` já é o compositor da sessão. A PoC cai para Automatic só para o teste. Quando o mide for o compositor, esse conflito não existe.
+
+Bloqueio para o checkpoint 1: o critério "rodar com OpenGL 2.1 e mostrar transparência" não fecha em Mesa sem DRI3. Decisão pendente: (a) fallback por upload na CPU do conteúdo do pixmap (XShmGetImage + `glTexImage2D`) só para máquinas sem DRI3, com o caminho EGL como principal; (b) testar GLX_EXT_texture_from_pixmap como alternativa; (c) exigir DRI3 e recusar sessões sem ele.
+
+Não feito: integração no compositor (fase 2), transparência real vista na tela com um compositor X11, `cargo test --bin mide` (o código do mide não mudou nesta fase).
+
+## Fase 7 (PoC): nova rodada de testes (2026-11-17)
+
+Build: `cargo build -j 2 --release` com `nice -n 19` em `mide/poc/poc_xcomposite` (crate isolado, fora do workspace do mide).
+
+- **NVIDIA GT 1030 (`:0`, EGL pelo platform Xlib, GL 4.6 NVIDIA 580.178.04):** PASS (`RESULTADO: PASS`, 40 quadros). Checagens: semi-transparente `80 40 20 80`, opaca `00 00 ff ff`, conteúdo vivo `00 ff 00 ff`. A redireção Manual foi recusada (`BadAccess`, o xfwm4 é o compositor da sessão), então a PoC usou Automatic só para o teste.
+- **llvmpipe (Xvfb `:99` isolado, `LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=2.1`):** o contexto subiu em GL 2.1 (`2.1 Mesa 26.2.7`), a checagem de versão passou e a PoC recusou por renderização por software (`RECUSADO`, código de saída 2), antes da importação EGL. Ou seja, a importação do pixmap em llvmpipe não foi exercitada nesta rodada; o resultado anterior (`eglCreateImageKHR` → `0x300c`) continua valendo.
+- **Limitação:** a NVIDIA reporta GL 4.6, então o perfil 2.1 não foi provado por ela. O teste de 2.1 só existe em Mesa, e lá a importação do pixmap falha sem DRI3.
+- **Código:** a checagem `gl_version` (piso 2.1) está em `poc/poc_xcomposite/src/main.rs`, commitada junto com esta nota.
+
+Decisão do checkpoint 1: opção (c), recusar sem GL de hardware e sem fallback por CPU (commit `e994f9e`, "opção 3"). As opções (a) upload na CPU (XShmGetImage + `glTexImage2D`) e (b) GLX_EXT_texture_from_pixmap continuam como alternativas, não implementadas.
