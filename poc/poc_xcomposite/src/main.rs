@@ -27,6 +27,8 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::xcb_ffi::XCBConnection;
 
+mod glx_tfp;
+
 // ---------------------------------------------------------------- EGL (FFI mínimo)
 
 type EglDisplay = *mut c_void;
@@ -239,6 +241,20 @@ fn run() -> Res<bool> {
     println!("XFixes {}.{}", xfx.major_version, xfx.minor_version);
     let rnd = conn.render_query_version(0, 11)?.reply()?;
     println!("Render {}.{}", rnd.major_version, rnd.minor_version);
+
+    // Decisão de caminho: com DRI3 segue o EGL (principal); sem DRI3 (ou com `--glx`)
+    // usa GLX_EXT_texture_from_pixmap (fallback, opção b do checkpoint 1).
+    let dri3 = conn.query_extension(b"DRI3")?.reply()?.present;
+    let forcar_glx = std::env::args().any(|a| a == "--glx");
+    if forcar_glx || !dri3 {
+        println!(
+            "caminho: GLX_EXT_texture_from_pixmap ({})",
+            if forcar_glx { "forçado com --glx" } else { "DRI3 ausente" }
+        );
+        drop(conn);
+        return glx_tfp::run(frames);
+    }
+    println!("caminho: EGL (DRI3 presente)");
 
     // Primeiro o platform XCB (Mesa). Drivers proprietários como o da NVIDIA só aceitam
     // o platform Xlib: nesse caso abrimos um Display* no mesmo servidor (os XIDs são
