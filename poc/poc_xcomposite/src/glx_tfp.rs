@@ -289,7 +289,16 @@ pub fn run(frames: u32) -> Res<bool> {
     println!("GL: {version} | {renderer}");
     match gl_version(&version) {
         Some((ma, mi)) if (ma, mi) >= (2, 1) => {}
-        _ => return Err(format!("OpenGL {version} abaixo do mínimo 2.1 do port").into()),
+        _ => return Err(format!("{}OpenGL {version} abaixo do mínimo 2.1 do port", crate::RECUSA).into()),
+    }
+    // O fallback GLX só roda com GL de hardware: no swrast do Mesa o pixmap entra na
+    // textura sem alfa (alpha_size=0 medido), e a transparência sairia errada.
+    if crate::renderizador_de_software(&renderer) {
+        return Err(format!(
+            "{}renderização por software ({renderer}) no caminho GLX: o alfa se perde na textura",
+            crate::RECUSA
+        )
+        .into());
     }
 
     // Pixmap de conteúdo -> GLXPixmap -> textura (sem cópia pela CPU).
@@ -313,6 +322,14 @@ pub fn run(frames: u32) -> Res<bool> {
         bind(xdpy, glx_pix, GLX_FRONT_LEFT_EXT, std::ptr::null());
     }
     check_gl("glXBindTexImageEXT")?;
+    // Diagnóstico: o que o Mesa pôs na textura (alfa, formato interno, texel 0).
+    unsafe {
+        let (mut ab, mut ia, mut ra) = (0i32, 0i32, 0i32);
+        gl::GetTexLevelParameteriv(gl::TEXTURE_2D, 0, gl::TEXTURE_ALPHA_SIZE, &mut ab);
+        gl::GetTexLevelParameteriv(gl::TEXTURE_2D, 0, gl::TEXTURE_INTERNAL_FORMAT, &mut ia);
+        gl::GetTexLevelParameteriv(gl::TEXTURE_2D, 0, gl::TEXTURE_RED_SIZE, &mut ra);
+        println!("diagnóstico textura: alpha_size={ab} red_size={ra} internal=0x{ia:x}");
+    }
 
     let compat = Compat::load()?;
     unsafe {

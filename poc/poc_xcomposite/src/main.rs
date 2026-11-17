@@ -196,10 +196,10 @@ fn main() -> ExitCode {
 }
 
 /// Prefixo de erro para "esta máquina não pode usar o caminho" (não é bug).
-const RECUSA: &str = "recusa: ";
+pub(crate) const RECUSA: &str = "recusa: ";
 
 /// Renderização por software (Mesa llvmpipe/softpipe, swrast): não importa pixmap de X.
-fn renderizador_de_software(renderer: &str) -> bool {
+pub(crate) fn renderizador_de_software(renderer: &str) -> bool {
     let r = renderer.to_ascii_lowercase();
     ["llvmpipe", "softpipe", "swrast", "software"].iter().any(|m| r.contains(m))
 }
