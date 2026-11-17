@@ -1,0 +1,17 @@
+[package]
+name = "poc_xcomposite"
+version = "0.1.0"
+edition = "2021"
+description = "PoC: XComposite + EGL (OpenGL 2.1, pipeline fixa) para o port X11 do mide"
+publish = false
+
+# Crate isolado: não faz parte do workspace do mide (o mide não depende dele).
+[workspace]
+
+[dependencies]
+x11rb = { version = "0.13", features = ["composite", "xfixes", "render", "allow-unsafe-code"] }
+gl = "0.14"
+
+[profile.release]
+debug = false
+incremental = false
