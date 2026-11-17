@@ -454,3 +454,72 @@ conteudo real de janelas via XGetImage.
 - Dock no X11 validada no `:65`: coberta com uma janela, desce de 703 para 773; livre, volta a 703 e `dock_covered` acompanha.
 - O `no` do teste anterior era do teste: o compositor reposiciona a janela adotada em cascata (80,80), então ela não cobria a dock. O teste precisa mover a janela depois de adotada.
 - Pendente: transparência real (`MIDE_X11_ARGB=1`) com compositor de verdade; menus, dicas e notificações da barra no X11; causa da tela branca no `:0`.
+
+## Atualização: X11 com janelas gerenciadas e cliques (2026-11-12)
+
+- Kit (`mide-ui`, `port-x11`): janelas de conteúdo inteiro gerenciadas, com foco de teclado e luzes que pedem ações ao gerenciador; cantos pelo recorte; fundo do tema sem ARGB. Publicado no fork até `4dc451e`.
+- Compositor (`mide`, `port-x11`): recorte da área de trabalho, BGRX, desenho sob demanda, dica Motif, minimizar e arrasto por mensagem, sem grab de botão sobre os apps.
+- Dock: cantos, faixa de revelação, dica e ampliação sem faixa preta.
+- Pacote Slackware: `mide-x11-0.10.72-x86_64-N.txz`, número de build sobe a cada pacote. Sessão `mide_x11` para o SDDM.
+- Pendente: arrasto sob o KWin; restaurar minimizadas; foco ao clicar; cantos das barras e menus; teste real no notebook.
+
+## Atualização: barra superior, barra de título X11 e minimizar (2026-11-16)
+
+Commits no `mide` (branch `port-x11`, enviados ao `origin`):
+- `03f56f6`: a barra superior no X11 não mede o tom do fundo (o compositor X11 não faz isso). O texto agora segue o tema: escuro no tema claro, claro no escuro. Antes ficava branco sobre fundo claro. Também entram ajustes pendentes do compositor X11 e de tela cheia de sessões anteriores.
+- `59d662c`: cada janela X decorada (xterm, xclock e outros apps X) ganha uma janela própria para a barra de título, filha da janela de composição e mantida logo acima do cliente (posição, mapeamento e pilha). Antes a barra ficava no canvas de fundo e era coberta por qualquer janela que passasse por cima. Cliques na barra são entregues ao cliente. Também entra o botão de minimizar, amarelo, à esquerda do maximizar, que chama o minimizar já existente.
+
+Verificação:
+- Compilação sem erros novos, e testes do compositor (`cargo test --bin mide`): 100 de 100 passaram. Foram rodados antes do botão de minimizar.
+- Testes da barra superior (`cargo test --bin mide-bar`): 4 de 4 passaram.
+- Sessão de teste no Xephyr `:66`: contraste da barra conferido em print; barras do xterm e do xclock aparecem por cima das Configurações; clique em minimizar esconde o xclock.
+- Você testou maximizar e restaurar, e funcionam.
+
+Não verificado:
+- Restaurar uma janela minimizada pelo Alt+Tab: o XFCE do ambiente de teste captura a tecla. O controle de teste (`sessao.ctl`) não restaura janelas X11 minimizadas.
+- A sessão de teste caiu duas vezes com o servidor X encerrando a conexão. O log do compositor não tem panic; a causa não foi identificada.
+
+Limitações da barra de título:
+- Só a barra de título foi movida para janela própria. As bordas laterais e a inferior continuam no canvas e ainda podem ser cobertas por outras janelas.
+
+Pendências do port X11:
+- Restaurar minimizadas e alternar com Alt+Tab (depende de decidir o caminho de teste com o XFCE).
+- Arrasto sob o KWin, foco ao clicar, cantos das barras e menus.
+- Transparência real (`MIDE_X11_ARGB=1`) com compositor de verdade.
+- Menus, dicas e notificações da barra no X11 (parte já feita em commits anteriores).
+- Bordas laterais e inferior das janelas X11 para a janela própria, se o problema voltar a aparecer.
+- Teste no notebook real.
+
+## Execução autônoma: restauração, bordas, foco e arrasto no X11 (2026-11-16)
+
+Base: `59d662c`. Commits no `mide` (branch `port-x11`):
+- `d929714` tests/x11: minimizar e restaurar (WM_CHANGE_STATE, controle `focus <id>`, Alt+Tab). 10/10. O caminho já existia (a8d8fcf, c165861); o teste comprova.
+- `4ee92ff` bordas esquerda, direita e inferior em janelas próprias acima do cliente, na mesma cadeia da barra de título (sync_bars). Antes as bordas ficavam no fundo e eram escondidas pelo cliente. Teste `tests/x11/bordas-sobreposicao.sh`: 4/4.
+- `63aa0da` foco ao clicar. Bug: o clique no conteúdo de um app X chega pela janela do cliente (ou por uma subjanela interna, como a do xclock), com coordenadas relativas a ela; o código focava a subjanela (não é cliente) e não mudava o foco. Agora o alvo é a janela de cliente de cima sob o ponteiro (`topmost_client_at`, pelas coordenadas absolutas do clique). Teste `tests/x11/foco-clique.sh`: 4/4.
+- `5f27e61` teste de arrasto pela barra de título: `tests/x11/arrasto-titulo.sh`, 2/2. Sem mudança no compositor.
+
+Verificação:
+- `cargo test --bin mide`: 100/100 (depois de cada mudança de código).
+- Suíte `cargo test --workspace` (linha de base): 390 passaram e 1 falhou: `code::lsp::tests::conversa_com_servidor`, do editor de código, não do X11. Rodado sozinho, passa. Falha intermitente sob carga; não investigado a fundo.
+- Testes X11 em Xvfb isolado: minimizar-restaurar 10/10, bordas 4/4, foco 4/4, arrasto 2/2.
+
+Decisões e limites:
+- Alt+Tab no XFCE: o ambiente de teste da sessão real captura a tecla. Nos testes, o Alt+Tab do mide funciona (Xvfb não tem XFCE). O problema é do ambiente, não do mide; não há correção no compositor.
+- Arrasto sob KWin, cantos das barras e menus/notificações no X11: não testados (não há KWin no Xvfb). Ficam pendentes.
+- Transparência real (`MIDE_X11_ARGB=1`): o kit `mide-ui` só usa o visual com alfa se alguém tiver `_NET_WM_CM_S0`. O compositor `mide` não reivindica essa seleção, e a cena copia os pixels dos clientes sem misturar alfa; reivindicá-la agora deixaria as cores erradas. Decisão: manter desligado na sessão. Pendente um compositor que misture alfa de verdade.
+- Clippy do workspace (`cargo clippy --workspace`): termina sem erro, com 319 avisos. A maioria já existia (if colapsável, tipos complexos, campos atribuídos depois do Default); não foram corrigidos todos. Os avisos das linhas novas do X11 foram limpos no commit `7650c3a`.
+- Commit `7650c3a`: limpeza dos avisos do sync das peças da decoração (sem mudança de comportamento).
+
+Estado ao fim desta execução: 6 commits no `mide` (`d929714` a `7650c3a`), tudo enviado ao `origin` só até `59d662c` (o restante ainda não foi enviado).
+
+## Fase 5: transparência (`MIDE_X11_ARGB`) (2026-11-17)
+
+Verificação com o teste que já existia no `mide-ui` (`tests/x11/argb.sh`) e checagem direta do stderr em Xvfb isolado:
+- Sem compositor, flag desligada: janela em 24 bits, sem erro.
+- Sem compositor, `MIDE_X11_ARGB=1`: aviso "ignorado, sem compositor (`_NET_WM_CM_S0`)" e 24 bits. Sem `BadMatch`.
+- Com compositor externo (`xcompmgr`): janela em 32 bits, metade semitransparente com 50% de mistura sobre o fundo.
+- `tests/x11/conformidade.sh` do `mide-ui`: 20/20.
+
+Decisão: o compositor `mide` não reivindica `_NET_WM_CM_S0`, então dentro da sessão do mide o caminho com alfa fica desligado. Ligar exige um compositor X11 que misture o alfa dos clientes (a cena atual copia os pixels sem mistura).
+
+Não feito: teste do `mide` com alfa real (depende da decisão acima). Não houve mudança de código nesta fase.
