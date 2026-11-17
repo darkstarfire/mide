@@ -411,6 +411,11 @@ fn run() -> Res<bool> {
     println!("GL: {version} | {renderer}");
     let glsl = gl_string(gl::SHADING_LANGUAGE_VERSION);
     println!("GLSL: {glsl} (esta PoC usa pipeline fixa, sem shaders)");
+    // Piso do port: OpenGL 2.1 (qualquer hardware com 2.1 ou superior, não só um fornecedor).
+    match gl_version(&version) {
+        Some((ma, mi)) if (ma, mi) >= (2, 1) => {}
+        _ => return Err(format!("{RECUSA}OpenGL {version} abaixo do mínimo 2.1 do port").into()),
+    }
     // Política (decisão de 2026-11-17): sem GL de hardware não há caminho composto.
     // Nada de XGetImage/XShmGetImage como fallback.
     if renderizador_de_software(&renderer) {
@@ -571,6 +576,14 @@ fn gl_string(name: u32) -> String {
         }
         CStr::from_ptr(p as *const c_char).to_string_lossy().into_owned()
     }
+}
+
+/// "2.1 Mesa 26.2.7" → (2, 1); "4.6.0 NVIDIA 580" → (4, 6).
+fn gl_version(s: &str) -> Option<(u32, u32)> {
+    let mut parts = s.split_whitespace().next()?.split('.');
+    let ma = parts.next()?.parse().ok()?;
+    let mi = parts.next()?.parse().ok()?;
+    Some((ma, mi))
 }
 
 fn check_gl(what: &str) -> Res<()> {
