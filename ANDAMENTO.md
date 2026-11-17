@@ -569,3 +569,24 @@ Build: `cargo build -j 2 --release` com `nice -n 19` em `mide/poc/poc_xcomposite
 - **Código:** a checagem `gl_version` (piso 2.1) está em `poc/poc_xcomposite/src/main.rs`, commitada junto com esta nota.
 
 Decisão do checkpoint 1: opção (c), recusar sem GL de hardware e sem fallback por CPU (commit `e994f9e`, "opção 3"). As opções (a) upload na CPU (XShmGetImage + `glTexImage2D`) e (b) GLX_EXT_texture_from_pixmap continuam como alternativas, não implementadas.
+
+## Fase 7 (PoC, opção b): GLX_EXT_texture_from_pixmap (2026-11-17)
+
+Experimento do fallback sem DRI3 (`mide/poc/poc_xcomposite/src/glx_tfp.rs`, módulo chamado pelo `poc_xcomposite` quando o servidor não tem DRI3, ou com `--glx`; a política de recusa do caminho EGL não mudou). Pipeline: pixmap de conteúdo → `glXCreatePixmap` (fbconfig de 32 bits) → `glXBindTexImageEXT` a cada quadro → quad GL 2.1 → `glXReleaseTexImageEXT`. Não recusa renderização por software, para medir o caminho.
+
+- **llvmpipe (Xvfb, GL 2.1 Mesa 26.2.7):** FAIL só na transparência. A cor é certa e o conteúdo vivo funciona (verde aparece), mas o alfa vira 1 (`80 40 20 ff` em vez de `80 40 20 80`). O servidor guarda o alfa certo (pixel de origem `B,G,R,A = 20 40 80 80`), então o Mesa perde o alfa no tfp. Sem o bind a cada quadro, o conteúdo não atualizava: o Mesa copia no bind.
+- **NVIDIA (`:1`, GL 4.6):** não rodou. `NameWindowPixmap` falha com `BadMatch`. O binário EGL `poc_xcomposite` falha da mesma forma no `:1`, que passou no `:0` antes; é o ambiente da sessão atual, não o código GLX. Para testar, é preciso um display onde a janela de origem fique visível e redirecionada.
+- **Não verificado:** a orientação vertical (Y invertido: o fbconfig reporta `true`; o teste de cor não distingue cima de baixo, pois as metades são uniformes na vertical).
+
+Conclusão parcial: o caminho GLX funciona para cor e conteúdo vivo no llvmpipe, mas perde o alfa no Mesa. Para a transparência, precisa-se de outro driver ou de outro caminho; a decisão de produto continua a da opção 3.
+
+### Ajustes desta rodada (2026-11-17)
+
+- Escolha de caminho em `main.rs`: DRI3 presente → EGL; ausente ou `--glx` → GLX.
+- Checagem da extensão: `glXQueryExtensionsString` (servidor) **não** traz `GLX_EXT_texture_from_pixmap` no NVIDIA, nem depois do contexto; `glXGetClientString` traz. Aceita-se a extensão se qualquer uma das duas strings a trouxer. Recusa com mensagem clara se nenhuma trouxer.
+- Atributos: `glXBindTexImageEXT` recebe `NULL` (a especificação não define atributos para o bind; eles ficam no `glXCreatePixmap`). O pixmap é o de `XCompositeNameWindowPixmap`, não um `XCreatePixmap` vazio (que não recebe o conteúdo da janela). Acrescentado `GLX_WINDOW_BIT` ao fbconfig, para a janela GLX.
+- Diagnósticos de leitura (não são caminho de desenho): `map_state` da janela de origem e o pixel de origem lido com `XGetImage` só para investigação; não viram fallback.
+- llvmpipe (`MESA_GL_VERSION_OVERRIDE=2.1`, sem DRI3): caminho GLX escolhido; FAIL só no alfa (`80 40 20 ff` em vez de `80 40 20 80`). O servidor guarda o alfa certo, então o Mesa perde o alfa no tfp.
+- NVIDIA (`:1`, `--glx`): `GLX_EXT_texture_from_pixmap` reconhecido pelo cliente; `NameWindowPixmap` falha com `BadMatch`, mesmo erro do caminho EGL nesse display. Ambiente, não GLX. Não rodou.
+
+Checkpoint: o caminho GLX não entrega transparência no llvmpipe. Parado para revisão antes de qualquer decisão de produto.
