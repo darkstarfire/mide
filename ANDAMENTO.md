@@ -523,3 +523,25 @@ Verificação com o teste que já existia no `mide-ui` (`tests/x11/argb.sh`) e c
 Decisão: o compositor `mide` não reivindica `_NET_WM_CM_S0`, então dentro da sessão do mide o caminho com alfa fica desligado. Ligar exige um compositor X11 que misture o alfa dos clientes (a cena atual copia os pixels sem mistura).
 
 Não feito: teste do `mide` com alfa real (depende da decisão acima). Não houve mudança de código nesta fase.
+
+## Fase 6: validação final (2026-11-17)
+
+Resultado desta rodada:
+- `cargo test --workspace --no-fail-fast`: todos os binários passaram (391 no maior bloco, 6 ignorados), sem falhas. Inclui o teste do LSP que falhou na linha de base e passou desta vez (intermitente sob carga).
+- Testes X11 em Xvfb isolado: minimizar-restaurar 10/10, bordas 4/4, foco ao clicar 4/4, arrasto pela barra 2/2; kit `mide-ui`: conformidade 20/20, ARGB sem BadMatch nos dois modos.
+
+Checklist para validar no notebook real (sessão `mide_x11`):
+1. Barra superior legível nos temas claro e escuro, com papel de parede claro e escuro.
+2. Janelas de app X (xterm, xclock, apps GTK/Qt sob XWayland ou X nativo): barra de título e bordas por cima das janelas que passam por baixo.
+3. Botões da barra: minimizar (amarelo), maximizar e fechar funcionam.
+4. Minimizar, depois restaurar pelo Alt+Tab do mide (no notebook, sem XFCE capturando a tecla) e pela dock.
+5. Clicar no conteúdo de uma janela não focada a traz para a frente e dá o foco.
+6. Arrastar pela barra de título, incluindo sob o KWin, se estiver na mesma sessão.
+7. Cantos das janelas e das barras; menus da barra superior; dicas ao passar o mouse; notificações: pendentes, ver se aparecem por cima.
+8. Desempenho: uso de CPU do compositor com 3 a 4 janelas X abertas no Core 2 Duo (ideal: sem picos constantes); logs em `~/.local/state/mide/logs/mide.log`.
+9. Não rodar `MIDE_X11_ARGB=1` esperando transparência: a sessão do mide não ativa o alfa (ver Fase 5).
+
+Pendências ao fim desta fase:
+- Clippy: avisos antigos do workspace ainda existem (a maioria já estava lá); só os do código novo do X11 foram limpos.
+- Arrasto sob KWin, cantos, menus, dicas e notificações no X11: não testados em ambiente real.
+- Transparência real: depende de um compositor X11 que misture o alfa.
