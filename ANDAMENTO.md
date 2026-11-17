@@ -546,47 +546,27 @@ Pendências ao fim desta fase:
 - Arrasto sob KWin, cantos, menus, dicas e notificações no X11: não testados em ambiente real.
 - Transparência real: depende de um compositor X11 que misture o alfa.
 
-## Fase 7 (PoC): XComposite + EGL, parada no checkpoint 1 (2026-11-17)
+## Fase 7 (PoC): XComposite + EGL/GLX, checkpoint 1 aberto (2026-11-17)
 
-Crate isolado `mide/poc/poc_xcomposite` (fora do workspace do mide, sem mudar o compositor nem o kit). Pipeline: janela-fonte ARGB redirecionada, `XCompositeNameWindowPixmap`, `eglCreateImageKHR(EGL_NATIVE_PIXMAP_KHR)` + `glEGLImageTargetTexture2DOES`, quad em pipeline fixa (`glBegin`/`glTexCoord2f`/`glVertex2f`, sem shaders, sem VAO/FBO), blend pré-multiplicado, leitura do framebuffer para conferir a transparência. Sem `XGetImage`.
+Crate isolado `mide/poc/poc_xcomposite` (fora do workspace do mide, sem mudar o compositor nem o kit). Pipeline: janela-fonte ARGB redirecionada, `XCompositeNameWindowPixmap`, pixmap importado como textura, quad em pipeline fixa (`glBegin`/`glTexCoord2f`/`glVertex2f`, sem shaders, sem VAO/FBO), blend pré-multiplicado, leitura do framebuffer para conferir a transparência. Sem `XGetImage`.
 
-Resultado:
-- NVIDIA GT 1030 no `:0` (`__EGL_VENDOR_LIBRARY_FILENAMES=.../10_nvidia.json`), EGL pelo platform Xlib: PASS. Metade semitransparente sai `80 40 20 80`, metade opaca `00 00 ff ff`, e a fonte que muda para verde aparece no destino. O driver entrega GL 4.6 de compatibilidade (o `MESA_GL_VERSION_OVERRIDE` só vale no Mesa), então este teste não prova o perfil 2.1 por si só.
-- Mesa com `MESA_GL_VERSION_OVERRIDE=2.1` (llvmpipe, Xvfb e `:0`): o contexto sobe em GL 2.1, mas `eglCreateImageKHR(EGL_NATIVE_PIXMAP_KHR)` falha (`0x300c`). A causa provável é a falta de DRI3 (o Mesa avisa "failed to create dri2 screen" e cai em llvmpipe), mas não confirmei a causa exata. Sem a importação, não há caminho dentro do GL 2.1 sem cópia pela CPU.
-- Redireção Manual é recusada no `:0` (`BadAccess`), porque o `xfwm4` já é o compositor da sessão. A PoC cai para Automatic só para o teste. Quando o mide for o compositor, esse conflito não existe.
+Política decidida (2026-11-17), para qualquer hardware com OpenGL 2.1 ou superior (não é um alvo de fornecedor):
+- Piso: OpenGL 2.1. Abaixo disso, recusa.
+- Sem GL de hardware (llvmpipe, softpipe, swrast), recusa. Não há fallback por cópia na CPU (`XGetImage`/`XShmGetImage`).
+- Caminho principal: EGL (`EGL_NATIVE_PIXMAP_KHR`). Platform XCB, com Xlib como segunda tentativa (drivers proprietários só aceitam Xlib).
+- Fallback: GLX_EXT_texture_from_pixmap, quando o DRI3 não está presente (ou com `--glx`). Só roda com GL de hardware.
 
-Bloqueio para o checkpoint 1: o critério "rodar com OpenGL 2.1 e mostrar transparência" não fecha em Mesa sem DRI3. Decisão pendente: (a) fallback por upload na CPU do conteúdo do pixmap (XShmGetImage + `glTexImage2D`) só para máquinas sem DRI3, com o caminho EGL como principal; (b) testar GLX_EXT_texture_from_pixmap como alternativa; (c) exigir DRI3 e recusar sessões sem ele.
+Resultados:
+- NVIDIA GT 1030, `:0`, EGL pelo platform Xlib: PASS, com GL 4.6 de compatibilidade (o `MESA_GL_VERSION_OVERRIDE` não vale nesse driver). Mostra que o caminho EGL funciona nesse driver, mas não é o alvo do port.
+- Mesa com `MESA_GL_VERSION_OVERRIDE=2.1` em llvmpipe (Xvfb `:99` e `:0`): contexto sobe em GL 2.1 e a recusa por software acontece com código 2.
+- Caminho GLX em llvmpipe: a textura do bind fica com `alpha_size=0` (formato interno RGBA, sem canal alfa), e o alfa lido é 1 (`80 40 20 ff` em vez de `80 40 20 80`). Não é corrigível pelos atributos do `glXCreatePixmap`, que já estão corretos. Por isso o GLX agora também recusa software.
+- `tests/x11/conformidade.sh` do `mide-ui`: 20/20 em `:65`.
 
-Não feito: integração no compositor (fase 2), transparência real vista na tela com um compositor X11, `cargo test --bin mide` (o código do mide não mudou nesta fase).
+Pendências (checkpoint 1 continua aberto):
+1. Validar EGL e GLX com driver Mesa de hardware (Intel ou AMD, DRI2 ou DRI3), com GL 2.1. Nesta máquina não há GPU Intel/AMD: só NVIDIA (proprietária) e llvmpipe.
+2. Confirmar se o GLX dá alfa correto num driver de hardware. A falha medida é no swrast; não há prova de que o hardware tenha o mesmo problema.
+3. O teste NVIDIA no `:0` não rodou nesta última rodada: a sessão recusa conexão sem o cookie do SDDM (sem acesso de escrita ao controle de acesso). Os resultados NVIDIA desta fase são os da rodada anterior.
+4. Transparência vista na tela, com compositor X11 ativo: não feito.
+5. Integração no compositor (fase 2): não iniciada.
 
-## Fase 7 (PoC): nova rodada de testes (2026-11-17)
-
-Build: `cargo build -j 2 --release` com `nice -n 19` em `mide/poc/poc_xcomposite` (crate isolado, fora do workspace do mide).
-
-- **NVIDIA GT 1030 (`:0`, EGL pelo platform Xlib, GL 4.6 NVIDIA 580.178.04):** PASS (`RESULTADO: PASS`, 40 quadros). Checagens: semi-transparente `80 40 20 80`, opaca `00 00 ff ff`, conteúdo vivo `00 ff 00 ff`. A redireção Manual foi recusada (`BadAccess`, o xfwm4 é o compositor da sessão), então a PoC usou Automatic só para o teste.
-- **llvmpipe (Xvfb `:99` isolado, `LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=2.1`):** o contexto subiu em GL 2.1 (`2.1 Mesa 26.2.7`), a checagem de versão passou e a PoC recusou por renderização por software (`RECUSADO`, código de saída 2), antes da importação EGL. Ou seja, a importação do pixmap em llvmpipe não foi exercitada nesta rodada; o resultado anterior (`eglCreateImageKHR` → `0x300c`) continua valendo.
-- **Limitação:** a NVIDIA reporta GL 4.6, então o perfil 2.1 não foi provado por ela. O teste de 2.1 só existe em Mesa, e lá a importação do pixmap falha sem DRI3.
-- **Código:** a checagem `gl_version` (piso 2.1) está em `poc/poc_xcomposite/src/main.rs`, commitada junto com esta nota.
-
-Decisão do checkpoint 1: opção (c), recusar sem GL de hardware e sem fallback por CPU (commit `e994f9e`, "opção 3"). As opções (a) upload na CPU (XShmGetImage + `glTexImage2D`) e (b) GLX_EXT_texture_from_pixmap continuam como alternativas, não implementadas.
-
-## Fase 7 (PoC, opção b): GLX_EXT_texture_from_pixmap (2026-11-17)
-
-Experimento do fallback sem DRI3 (`mide/poc/poc_xcomposite/src/glx_tfp.rs`, módulo chamado pelo `poc_xcomposite` quando o servidor não tem DRI3, ou com `--glx`; a política de recusa do caminho EGL não mudou). Pipeline: pixmap de conteúdo → `glXCreatePixmap` (fbconfig de 32 bits) → `glXBindTexImageEXT` a cada quadro → quad GL 2.1 → `glXReleaseTexImageEXT`. Não recusa renderização por software, para medir o caminho.
-
-- **llvmpipe (Xvfb, GL 2.1 Mesa 26.2.7):** FAIL só na transparência. A cor é certa e o conteúdo vivo funciona (verde aparece), mas o alfa vira 1 (`80 40 20 ff` em vez de `80 40 20 80`). O servidor guarda o alfa certo (pixel de origem `B,G,R,A = 20 40 80 80`), então o Mesa perde o alfa no tfp. Sem o bind a cada quadro, o conteúdo não atualizava: o Mesa copia no bind.
-- **NVIDIA (`:1`, GL 4.6):** não rodou. `NameWindowPixmap` falha com `BadMatch`. O binário EGL `poc_xcomposite` falha da mesma forma no `:1`, que passou no `:0` antes; é o ambiente da sessão atual, não o código GLX. Para testar, é preciso um display onde a janela de origem fique visível e redirecionada.
-- **Não verificado:** a orientação vertical (Y invertido: o fbconfig reporta `true`; o teste de cor não distingue cima de baixo, pois as metades são uniformes na vertical).
-
-Conclusão parcial: o caminho GLX funciona para cor e conteúdo vivo no llvmpipe, mas perde o alfa no Mesa. Para a transparência, precisa-se de outro driver ou de outro caminho; a decisão de produto continua a da opção 3.
-
-### Ajustes desta rodada (2026-11-17)
-
-- Escolha de caminho em `main.rs`: DRI3 presente → EGL; ausente ou `--glx` → GLX.
-- Checagem da extensão: `glXQueryExtensionsString` (servidor) **não** traz `GLX_EXT_texture_from_pixmap` no NVIDIA, nem depois do contexto; `glXGetClientString` traz. Aceita-se a extensão se qualquer uma das duas strings a trouxer. Recusa com mensagem clara se nenhuma trouxer.
-- Atributos: `glXBindTexImageEXT` recebe `NULL` (a especificação não define atributos para o bind; eles ficam no `glXCreatePixmap`). O pixmap é o de `XCompositeNameWindowPixmap`, não um `XCreatePixmap` vazio (que não recebe o conteúdo da janela). Acrescentado `GLX_WINDOW_BIT` ao fbconfig, para a janela GLX.
-- Diagnósticos de leitura (não são caminho de desenho): `map_state` da janela de origem e o pixel de origem lido com `XGetImage` só para investigação; não viram fallback.
-- llvmpipe (`MESA_GL_VERSION_OVERRIDE=2.1`, sem DRI3): caminho GLX escolhido; FAIL só no alfa (`80 40 20 ff` em vez de `80 40 20 80`). O servidor guarda o alfa certo, então o Mesa perde o alfa no tfp.
-- NVIDIA (`:1`, `--glx`): `GLX_EXT_texture_from_pixmap` reconhecido pelo cliente; `NameWindowPixmap` falha com `BadMatch`, mesmo erro do caminho EGL nesse display. Ambiente, não GLX. Não rodou.
-
-Checkpoint: o caminho GLX não entrega transparência no llvmpipe. Parado para revisão antes de qualquer decisão de produto.
+Histórico de commits do PoC (`mide/poc/poc_xcomposite`): `084f6c4`, `e994f9e`, `cf0adba`, `5f772c2` (fallback GLX, autor Logan), `f7572ab` (recusa no GLX e diagnóstico da textura).
