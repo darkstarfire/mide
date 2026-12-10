@@ -1145,7 +1145,7 @@ impl Settings {
                 let (name, about) = bar_item_text(key, label, detail);
                 if ui.switch_detail(&name, &about, &mut on).changed() {
                     // À mostra é o padrão: grava só quando esconde.
-                    let value = if on { None } else { Some(Value::Bool(false)) };
+                    let value = if on { Some(Value::Bool(true)) } else { Some(Value::Bool(false)) };
                     match settings_file::set("bar", key, value) {
                         Ok(()) => tracing::info!("barra superior: {label} {}", if on { "à mostra" } else { "escondido" }),
                         Err(err) => tracing::warn!("item da barra não gravado: {err}"),
@@ -1238,7 +1238,7 @@ impl Settings {
                 let mut on = effect_on(key);
                 if ui.switch_detail(&mide::i18n::tr(label), &mide::i18n::tr(detail), &mut on).changed() {
                     // Ligado é o padrão: grava só quando desliga, e apaga a chave ao religar.
-                    let value = if on { None } else { Some(Value::Bool(false)) };
+                    let value = if on { Some(Value::Bool(true)) } else { Some(Value::Bool(false)) };
                     match settings_file::set("effects", key, value) {
                         Ok(()) => {
                             tracing::info!("efeito {key}: {}", if on { "ligado" } else { "desligado" });
@@ -3471,3 +3471,31 @@ mod tests {
         assert!(missing.is_empty(), "sem tradução em locales/pt_BR/settings.po: {missing:?}");
     }
 }
+
+    /// Os switches não oscilam: grava o valor real de `on`, não remove a chave para
+    /// o padrão. Se gravar `true`, ler de volta deve retornar `true`.
+    #[test]
+    fn efeito_nao_oscila_ao_ligar() {
+        let key = "test_nao_oscila_ligar";
+        // Limpa qualquer valor anterior
+        let _ = settings_file::set("effects", key, Some(Value::Bool(false)));
+        assert!(!effect_on(key), "deve começar desligado");
+
+        // Liga: grava true
+        assert!(settings_file::set("effects", key, Some(Value::Bool(true))).is_ok());
+        assert!(effect_on(key), "deve permanecer ligado após gravar true");
+
+        // Desliga: grava false
+        assert!(settings_file::set("effects", key, Some(Value::Bool(false))).is_ok());
+        assert!(!effect_on(key), "deve permanecer desligado após gravar false");
+
+        // Liga novamente: grava true
+        assert!(settings_file::set("effects", key, Some(Value::Bool(true))).is_ok());
+        assert!(effect_on(key), "deve permanecer ligado após gravar true novamente");
+
+        // Limpeza
+        let _ = settings_file::set("effects", key, None);
+    }
+
+
+
