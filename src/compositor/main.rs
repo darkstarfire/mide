@@ -615,4 +615,19 @@ mod tests {
         assert_eq!(client.restarts, 2);
         assert!(client.last_restart.is_some());
     }
+
+    #[test]
+    fn backoff_respeita_teto_de_restarts() {
+        // Abaixo do teto: backoff cresce exponencialmente.
+        assert_eq!(backoff_delay(0), BASE_BACKOFF);
+        assert_eq!(backoff_delay(1), BASE_BACKOFF * 2);
+        assert_eq!(backoff_delay(2), BASE_BACKOFF * 4);
+        assert_eq!(backoff_delay(3), BASE_BACKOFF * 8);
+        assert_eq!(backoff_delay(4), BASE_BACKOFF * 16);
+        // MAX_RESTARTS = 5: ainda abaixo do limite interno de 6.
+        assert_eq!(backoff_delay(MAX_RESTARTS), BASE_BACKOFF * 32);
+        // Acima de 6: limitado a 64x.
+        assert_eq!(backoff_delay(6), BASE_BACKOFF * 64);
+        assert_eq!(backoff_delay(1000), BASE_BACKOFF * 64);
+    }
 }

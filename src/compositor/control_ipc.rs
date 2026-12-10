@@ -164,4 +164,34 @@ mod tests {
         // Sem o campo "version" não é quadro tipado.
         assert!(parse_frame(r#"{"op":"appearance_query"}"#).is_none());
     }
+
+    #[test]
+    fn parse_frame_reconhece_window_style() {
+        let json = r#"{"version":1,"message":{"op":"window_style","args":{"app":"app:mide-files","radius":24}}}"#;
+        let frame: ControlFrame = serde_json::from_str(json).unwrap();
+        assert_eq!(frame.version, 1);
+        assert!(matches!(frame.message, ControlMessage::WindowStyle { app, radius } if app == "app:mide-files" && radius == 24));
+    }
+
+    #[test]
+    fn parse_frame_reconhece_glass_regions() {
+        let json = r#"{"version":1,"message":{"op":"glass_regions","args":{"namespace":"mide-dock","regions":[{"radius":28,"alpha":1.0,"x":0,"y":0,"w":200,"h":120}]}}}"#;
+        let frame: ControlFrame = serde_json::from_str(json).unwrap();
+        assert_eq!(frame.version, 1);
+        assert!(matches!(frame.message, ControlMessage::GlassRegions { namespace, regions } if namespace == "mide-dock" && regions.len() == 1));
+    }
+
+    #[test]
+    fn glass_region_para_legado_com_varios_alfa() {
+        // Alfa 1.0 (opaco): sem sufixo @alfa.
+        let cheia = GlassRegion { radius: 10.0, alpha: 1.0, x: 0, y: 0, w: 50, h: 50 };
+        assert_eq!(glass_region_to_legacy(&cheia), "10:0,0,50,50");
+        // Alfa 0.5: raio com 2 casas, alpha com 1 casa ({} default).
+        let meia = GlassRegion { radius: 28.0, alpha: 0.5, x: 4, y: 31, w: 200, h: 120 };
+        assert_eq!(glass_region_to_legacy(&meia), "28.00@0.5:4,31,200,120");
+        // Alfa 0: sufixo @0 (default Display).
+        let zero = GlassRegion { radius: 5.0, alpha: 0.0, x: 0, y: 0, w: 10, h: 10 };
+        let legado = glass_region_to_legacy(&zero);
+        assert!(legado.contains("@0"), "alfa zero deve aparecer: {legado}");
+    }
 }
