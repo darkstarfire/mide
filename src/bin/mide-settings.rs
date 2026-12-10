@@ -198,6 +198,8 @@ struct Settings {
     screen_selected: usize,
     /// Mudanças aplicadas esperando confirmação: quando foram aplicadas e as anteriores.
     screens_revert: Option<(std::time::Instant, Vec<Display>)>,
+    /// Posição do divisor do split_view na seção Monitores (pontos do painel esquerdo).
+    displays_split: f32,
     /// Busca na lista de atalhos.
     shortcut_query: String,
     /// Idiomas instalados (`locale -a`), lidos ao abrir Idioma e região.
@@ -258,6 +260,7 @@ impl Settings {
             screens: Vec::new(),
             screen_selected: 0,
             screens_revert: None,
+            displays_split: 400.0,
             shortcut_query: String::new(),
             locales: Vec::new(),
             closed_groups: match settings_file::get("settings", "shortcuts_closed") {
@@ -1159,56 +1162,71 @@ impl Settings {
         ui.title(&tr!("Appearance"));
         let options = [tr!("Light").into_owned(), tr!("Dark").into_owned()];
         let mut chosen = usize::from(mide::kit::system_dark());
-        ui.card(|ui| {
-            if ui.dropdown(&tr!("Appearance"), &options, &mut chosen).changed() {
-                let value = (chosen == 1).then(|| Value::Text("dark".into()));
-                match settings_file::set("appearance", "theme", value) {
-                    Ok(()) => {
-                        tracing::info!("aparência: {}", options[chosen]);
-                        ask_compositor("reload");
-                        mide::appearance::apply(true);
+        // Cor de destaque (botões, seleção, interruptores, deslizantes), como no Mac.
+        let dark = mide::kit::system_dark();
+        let names: Vec<String> = mide::kit::ACCENTS.iter().map(|(key, name, ..)| accent_name(key, name)).collect();
+        let colors: Vec<(mide::kit::Rgba, &str)> = mide::kit::ACCENTS
+            .iter()
+            .zip(&names)
+            .map(|((_, _, light, dim), name)| {
+                let c = if dark { dim } else { light };
+                ([c[0], c[1], c[2], 255], name.as_str())
+            })
+            .collect();
+        let current = mide::kit::accent_key();
+        let mut accent = mide::kit::ACCENTS.iter().position(|(k, ..)| *k == current).unwrap_or(0);
+        // Interface na cor escolhida, como os Macs coloridos: janelas, menus e vidro.
+        let mut tint = mide::kit::tint_enabled();
+        // Divisão arrastável: esquerda = aparência + destaque, direita = interface na cor.
+        let mut left_w = self.displays_split.clamp(200.0, 400.0);
+        let mut right_w = 0.0;
+        let split_resp = ui.split_view(42, true, &mut left_w, &mut right_w, 180.0, 200.0,
+            |ui| {
+                // Esquerda: aparência (claro/escuro) e cor de destaque.
+                ui.card(|ui| {
+                    if ui.dropdown(&tr!("Appearance"), &options, &mut chosen).changed() {
+                        let value = (chosen == 1).then(|| Value::Text("dark".into()));
+                        match settings_file::set("appearance", "theme", value) {
+                            Ok(()) => {
+                                tracing::info!("aparência: {}", options[chosen]);
+                                ask_compositor("reload");
+                                mide::appearance::apply(true);
+                            }
+                            Err(err) => tracing::warn!("aparência não gravada: {err}"),
+                        }
                     }
-                    Err(err) => tracing::warn!("aparência não gravada: {err}"),
-                }
-            }
-            // Cor de destaque (botões, seleção, interruptores, deslizantes), como no Mac.
-            let dark = mide::kit::system_dark();
-            let names: Vec<String> = mide::kit::ACCENTS.iter().map(|(key, name, ..)| accent_name(key, name)).collect();
-            let colors: Vec<(mide::kit::Rgba, &str)> = mide::kit::ACCENTS
-                .iter()
-                .zip(&names)
-                .map(|((_, _, light, dim), name)| {
-                    let c = if dark { dim } else { light };
-                    ([c[0], c[1], c[2], 255], name.as_str())
-                })
-                .collect();
-            let current = mide::kit::accent_key();
-            let mut accent = mide::kit::ACCENTS.iter().position(|(k, ..)| *k == current).unwrap_or(0);
-            if ui.color_choice(&tr!("Accent color"), &colors, &mut accent).changed() {
-                let key = mide::kit::ACCENTS[accent].0;
-                // Azul é o padrão: grava só as outras.
-                match settings_file::set("appearance", "accent", (key != "blue").then(|| Value::Text(key.into()))) {
-                    Ok(()) => {
-                        tracing::info!("aparência: cor de destaque {key}");
-                        // O vidro do compositor (barra, dock, menus) tinge com a cor nova.
-                        ask_compositor("reload");
+                    if ui.color_choice(&tr!("Accent color"), &colors, &mut accent).changed() {
+                        let key = mide::kit::ACCENTS[accent].0;
+                        // Azul é o padrão: grava só as outras.
+                        match settings_file::set("appearance", "accent", (key != "blue").then(|| Value::Text(key.into()))) {
+                            Ok(()) => {
+                                tracing::info!("aparência: cor de destaque {key}");
+                                // O vidro do compositor (barra, dock, menus) tinge com a cor nova.
+                                ask_compositor("reload");
+                            }
+                            Err(err) => tracing::warn!("cor de destaque não gravada: {err}"),
+                        }
                     }
-                    Err(err) => tracing::warn!("cor de destaque não gravada: {err}"),
-                }
-            }
-            // Interface na cor escolhida, como os Macs coloridos: janelas, menus e vidro.
-            let mut tint = mide::kit::tint_enabled();
-            if ui.switch_detail(&tr!("Color the interface"), &tr!("Windows, menus and glass with a hint of the chosen color"), &mut tint).changed() {
-                // Ligado é o padrão: grava só quando desliga.
-                match settings_file::set("appearance", "tint", (!tint).then_some(Value::Bool(false))) {
-                    Ok(()) => {
-                        tracing::info!("aparência: interface na cor {}", if tint { "ligado" } else { "desligado" });
-                        ask_compositor("reload");
+                });
+            },
+            |ui| {
+                // Direita: interface na cor escolhida.
+                ui.card(|ui| {
+                    if ui.switch_detail(&tr!("Color the interface"), &tr!("Windows, menus and glass with a hint of the chosen color"), &mut tint).changed() {
+                        // Ligado é o padrão: grava só quando desliga.
+                        match settings_file::set("appearance", "tint", (!tint).then_some(Value::Bool(false))) {
+                            Ok(()) => {
+                                tracing::info!("aparência: interface na cor {}", if tint { "ligado" } else { "desligado" });
+                                ask_compositor("reload");
+                            }
+                            Err(err) => tracing::warn!("vidro tingido não gravado: {err}"),
+                        }
                     }
-                    Err(err) => tracing::warn!("vidro tingido não gravado: {err}"),
-                }
-            }
-        });
+                });
+            },
+        );
+        // Guarda a posição do divisor para a próxima abertura.
+        self.displays_split = left_w;
         ui.note(&tr!("Default, Graphite, White and Black keep the original look; the other colors also color the interface."));
         ui.note(&tr!("mide apps, the menu bar and the Dock change immediately. GTK and Qt apps follow light or dark when they are opened."));
     }
