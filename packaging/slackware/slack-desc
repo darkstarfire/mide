@@ -1,0 +1,11 @@
+|-----handy-ruler------------------------------------------------------|
+mide: mide (Mac Inspired Desktop Environment)
+mide:
+mide: Mide é um ambiente de desktop completo inspirado no macOS Tahoe,
+mide: construído em Rust sobre Wayland (Smithay 0.7.0). Oferece
+mide: compositor nativo, toolkit de UI (mide-ui), barra superior,
+mide: dock, launcher, gerenciador de arquivos, configurações e apps
+mide: nativos (terminal, calculadora, editor, player, escritor).
+mide:
+mide: Homepage: https://github.com/darkstarfire/mide
+mide:

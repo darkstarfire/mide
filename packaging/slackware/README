@@ -1,0 +1,52 @@
+mide - Empacotamento Slackware
+==============================
+
+Este diretório contém o SlackBuild para gerar o pacote .txz do mide
+(Mac Inspired Desktop Environment) no padrão SlackBuilds.org.
+
+Arquivos:
+  mide.SlackBuild   Script de construção do pacote.
+  slack-desc        Descrição curta do pacote (formato oficial SBo).
+  doinst.sh         Script pós-instalação (configuração do PAM e
+                    atualização do banco de aplicações).
+  README            Este arquivo.
+
+Uso rápido (com binários --release já compilados no repositório):
+
+    cd packaging/slackware
+    USE_PREBUILT=1 ./mide.SlackBuild
+    # Resultado: /tmp/mide-0.10.110-x86_64-1_SBo.txz
+
+Uso completo (compila do zero com cargo build --release --workspace):
+
+    cd packaging/slackware
+    ./mide.SlackBuild
+    # Resultado: /tmp/mide-0.10.110-x86_64-1_SBo.txz
+
+Instalação no Slackware:
+
+    # installpkg /tmp/mide-0.10.110-x86_64-1_SBo.txz
+    # (ou upgradepkg para atualizar)
+    # (ou removepkg mide para remover)
+
+Após instalar, faça logout e selecione a sessão "Mide" no SDDM (ou outro
+gerenciador de login compatível com Wayland). Os logs da sessão ficam em
+~/.local/state/mide/session.log.
+
+Variáveis de ambiente suportadas pelo SlackBuild:
+
+    PRGNAM=mide        Nome do pacote.
+    VERSION=0.10.110   Versão do mide (padrão: lida de Cargo.toml).
+    BUILD=1            Número de build do pacote Slackware.
+    TAG=_SBo           Tag do pacote (pode ser _darkstar etc.).
+    PKGTYPE=txz        Tipo do pacote de saída.
+    TMP=/tmp/SBo       Diretório temporário de construção.
+    PKG=$TMP/package-$PRGNAM
+    OUTPUT=/tmp        Diretório de saída do .txz final.
+    USE_PREBUILT=1     Usa binários --release já existentes em
+                       target/release/ em vez de recompilar.
+
+O arquivo data/mide-session ajusta automaticamente o caminho do binário
+mide (procura ao lado do próprio script, depois target/release/mide, depois
+target/debug/mide e, finalmente, o PATH), então funciona tanto instalado em
+/usr/bin quanto executado diretamente do repositório.
