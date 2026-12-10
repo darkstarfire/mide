@@ -160,6 +160,9 @@ struct Lock {
     /// Última interação do usuário (tecla, clique, toque). Usado para parar de pedir
     /// quadros periódicos quando a tela está bloqueada e quieta há muito tempo.
     last_interaction: Instant,
+    /// Está no modo quieto (sem quadros periódicos do relógio). Só muda quando entra ou
+    /// sai, para logar a transição uma vez.
+    quiet: bool,
     account: lockscreen::Account,
     options: LoginOptions,
     avatars: Avatars,
@@ -180,6 +183,7 @@ impl Lock {
             shake: None,
             failures: 0,
             last_interaction: Instant::now(),
+            quiet: false,
             account,
             options: LoginOptions::load(),
             avatars: Avatars::default(),
@@ -242,6 +246,16 @@ impl App for Lock {
             || self.message.is_some()
             || (self.failures >= 3 && self.options.password_hints && !self.account.hint.trim().is_empty())
             || self.last_interaction.elapsed() < Duration::from_secs(IDLE_QUIET);
+        // Loga a transição para/sair do modo quieto (métrica simples de redução de
+        // trabalho ocioso: com a tela bloqueada e quieta, deixa de pedir quadros
+        // periódicos do relógio/bateria/Wi-Fi).
+        let now_quiet = !dynamic;
+        if now_quiet && !self.quiet {
+            tracing::info!("mide-lock: modo quieto ativado (sem quadros periódicos; tela bloqueada há {:.0}s sem interação)", self.last_interaction.elapsed().as_secs_f32());
+        } else if dynamic && self.quiet {
+            tracing::info!("mide-lock: saindo do modo quieto (interação do usuário)");
+        }
+        self.quiet = now_quiet;
         if dynamic {
             ui.wake_after(lockscreen::next_redraw());
         }
