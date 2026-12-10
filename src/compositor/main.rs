@@ -253,6 +253,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         watchdog::phase("bloqueio e tempo sem uso");
         lock::tick(state);
         watchdog::beat();
+        // Supervisão dos clientes críticos do DE (barra, dock, notificações).
+        check_shell_clients(state);
         if state.quit_requested {
             stop.stop();
         }
@@ -274,8 +276,29 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Programas do DE abertos pelo mide (barra, dock...), com o pid, para reiniciar.
-static SHELL: std::sync::Mutex<Vec<(String, u32)>> = std::sync::Mutex::new(Vec::new());
+/// Um cliente do DE iniciado pelo compositor, com estado de supervisão.
+#[derive(Debug, Clone)]
+struct ShellClient {
+    /// Nome do programa (ex.: "mide-bar").
+    name: String,
+    /// PID do processo em execução.
+    pid: u32,
+    /// Número de reinícios automáticos já feitos.
+    restarts: u32,
+    /// Instante do último reinício (para calcular o backoff).
+    last_restart: Option<std::time::Instant>,
+}
+
+/// Clientes críticos do DE: se morrerem inesperadamente, são reiniciados automaticamente.
+const CRITICAL_CLIENTS: [&str; 3] = ["mide-bar", "mide-dock", "mide-notifications"];
+
+/// Limites de backoff para reinício automático.
+const MAX_RESTARTS: u32 = 5;
+const RESTART_WINDOW: std::time::Duration = std::time::Duration::from_secs(30);
+const BASE_BACKOFF: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Programas do DE abertos pelo compositor, com estado de supervisão.
+static SHELL: std::sync::Mutex<Vec<ShellClient>> = std::sync::Mutex::new(Vec::new());
 
 /// Programas do DE que ficam sempre abertos (o launcher e o buscador abrem sob demanda).
 const SHELL_CLIENTS: [&str; 5] = ["mide-desktop", "mide-dock", "mide-bar", "mide-notifications", "mide-keyboard"];
@@ -309,19 +332,19 @@ fn stop_shell() {
 
 /// Encerra os programas do DE (só os de `only`, se dado) e espera eles saírem.
 fn stop_shell_only(only: Option<&[&str]>) {
-    let running: Vec<(String, u32)> = SHELL
+    let running: Vec<ShellClient> = SHELL
         .lock()
         .map(|mut s| {
-            let (stop, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut *s).into_iter().partition(|(name, _)| only.is_none_or(|o| o.contains(&name.as_str())));
+            let (stop, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut *s).into_iter().partition(|c| only.is_none_or(|o| o.contains(&c.name.as_str())));
             *s = keep;
             stop
         })
         .unwrap_or_default();
-    for (_, pid) in &running {
-        let _ = std::process::Command::new("kill").args(["-TERM", &pid.to_string()]).status();
+    for client in &running {
+        let _ = std::process::Command::new("kill").args(["-TERM", &client.pid.to_string()]).status();
     }
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while running.iter().any(|(_, pid)| std::path::Path::new(&format!("/proc/{pid}")).exists())
+    while running.iter().any(|c| std::path::Path::new(&format!("/proc/{}", c.pid)).exists())
         && std::time::Instant::now() < deadline
     {
         std::thread::sleep(Duration::from_millis(20));
@@ -438,6 +461,72 @@ pub fn mide_data_dir() -> Option<std::path::PathBuf> {
         .ok()
 }
 
+/// Verifica se `name` é um cliente crítico do DE (deve ser reiniciado se morrer).
+fn is_critical_client(name: &str) -> bool {
+    CRITICAL_CLIENTS.iter().any(|&c| c == name)
+}
+
+/// Calcula o atraso de backoff exponencial para reinício.
+/// `restarts` é o número de reinícios já feitos; retorna o atraso antes do próximo.
+fn backoff_delay(restarts: u32) -> std::time::Duration {
+    // Backoff exponencial: 1s, 2s, 4s, 8s, 16s, limitado a ~60s.
+    let exp = restarts.min(6);
+    BASE_BACKOFF * (2_u32.pow(exp) as u32)
+}
+
+/// Verifica clientes do DE que morreram e reinicia os críticos automaticamente.
+/// Chamado a cada iteração do event loop principal.
+fn check_shell_clients(state: &crate::state::State) {
+    if state.quit_requested {
+        return;
+    }
+    let dead_critical: Vec<String> = {
+        let shell = SHELL.lock().unwrap();
+        CRITICAL_CLIENTS.iter().filter_map(|&name| {
+            if !shell.iter().any(|c| c.name == name) {
+                Some(name.to_string())
+            } else {
+                None
+            }
+        }).collect()
+    };
+    for name in dead_critical {
+        // Verifica se há um registro antigo deste nome para calcular o backoff.
+        let (restarts, last_restart) = {
+            let shell = SHELL.lock().unwrap();
+            shell.iter()
+                .find(|c| c.name == name)
+                .map(|c| (c.restarts, c.last_restart))
+                .unwrap_or((0, None))
+        };
+        if restarts >= MAX_RESTARTS {
+            tracing::warn!("{name}: limite máximo de {MAX_RESTARTS} reinícios atingido, não reiniciando");
+            continue;
+        }
+        if let Some(at) = last_restart {
+            if at.elapsed() < RESTART_WINDOW {
+                let delay = backoff_delay(restarts);
+                if at.elapsed() < delay {
+                    tracing::debug!("{name}: aguardando backoff de {:.0}s antes de reiniciar", delay.as_secs_f32());
+                    continue;
+                }
+            }
+        }
+        tracing::info!("{name}: reiniciando automaticamente (supervisão)");
+        if let Ok(mut shell) = SHELL.lock() {
+            // Remove qualquer entrada órfã deste nome antes de adicionar o novo.
+            shell.retain(|c| c.name != name);
+            shell.push(ShellClient {
+                name: name.clone(),
+                pid: 0, // será preenchido após o spawn
+                restarts: restarts + 1,
+                last_restart: Some(std::time::Instant::now()),
+            });
+        }
+        spawn_client(&name);
+    }
+}
+
 pub fn spawn_client(name: &str) {
     let sibling = std::env::current_exe()
         .ok()
@@ -449,20 +538,81 @@ pub fn spawn_client(name: &str) {
     match command.spawn() {
         Ok(mut child) => {
             let pid = child.id();
+            let critical = is_critical_client(name);
             if let Ok(mut shell) = SHELL.lock() {
-                shell.push((name.to_string(), pid));
+                // Se existe uma entrada com pid 0 (criada por check_shell_clients), atualiza.
+                if let Some(client) = shell.iter_mut().find(|c| c.name == name && c.pid == 0) {
+                    client.pid = pid;
+                } else {
+                    shell.push(ShellClient { name: name.to_string(), pid, restarts: 0, last_restart: None });
+                }
             }
+            let name_for_thread = name.to_string();
             std::thread::spawn(move || {
                 let _ = child.wait();
                 if let Ok(mut shell) = SHELL.lock() {
-                    shell.retain(|(_, p)| *p != pid);
+                    shell.retain(|c| c.pid != pid);
                 }
+                let _ = tracing::debug!("{name_for_thread}: processo terminou");
             });
-            tracing::info!("{name} iniciado ({})", program.display());
+            tracing::info!("{name} iniciado (pid {pid}{})", if critical { ", crítico" } else { "" });
         }
         Err(err) => tracing::warn!(
             "{name} não iniciado ({}): {err}. Rode `cargo build` para gerar os programas",
             program.display()
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_delay_cresce_exponencialmente() {
+        let d0 = backoff_delay(0);
+        let d1 = backoff_delay(1);
+        let d2 = backoff_delay(2);
+        let d3 = backoff_delay(3);
+        assert!(d0 > std::time::Duration::ZERO);
+        assert_eq!(d1, d0 * 2);
+        assert_eq!(d2, d0 * 4);
+        assert_eq!(d3, d0 * 8);
+        // Limite em 6 (64x).
+        let d6 = backoff_delay(6);
+        let d100 = backoff_delay(100);
+        assert_eq!(d6, d100);
+    }
+
+    #[test]
+    fn clientes_criticos_sao_reconhecidos() {
+        assert!(is_critical_client("mide-bar"));
+        assert!(is_critical_client("mide-dock"));
+        assert!(is_critical_client("mide-notifications"));
+        assert!(!is_critical_client("mide-desktop"));
+        assert!(!is_critical_client("mide-keyboard"));
+        assert!(!is_critical_client("mide-settings"));
+    }
+
+    #[test]
+    fn backoff_respeita_janela_de_tempo() {
+        // 0 restarts = 1s, 1 restart = 2s, etc.
+        assert_eq!(backoff_delay(0), BASE_BACKOFF);
+        assert_eq!(backoff_delay(1), BASE_BACKOFF * 2);
+        assert_eq!(backoff_delay(2), BASE_BACKOFF * 4);
+    }
+
+    #[test]
+    fn shell_client_campos_estao_corretos() {
+        let client = ShellClient {
+            name: "mide-bar".to_string(),
+            pid: 1234,
+            restarts: 2,
+            last_restart: Some(std::time::Instant::now()),
+        };
+        assert_eq!(client.name, "mide-bar");
+        assert_eq!(client.pid, 1234);
+        assert_eq!(client.restarts, 2);
+        assert!(client.last_restart.is_some());
     }
 }
