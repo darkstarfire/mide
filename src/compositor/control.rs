@@ -18,6 +18,10 @@
 //! - `game_mode`: `on` se a tela principal está no modo de jogo em tela cheia (A18).
 //! - `glass <camada> raio[@opacidade]:x,y,w,h ...`: a camada pede vidro (desfoque e vidro
 //!   líquido) atrás desses retângulos, relativos a ela; sem regiões, limpa.
+//!
+//! Clientes novos podem, em vez de strings de comando, enviar uma linha JSON tipada
+//! (`control_ipc::ControlFrame`): `{"version":1,"op":...}`. O servidor tenta interpretar
+//! cada linha como JSON tipado primeiro; se falhar, cai no parsing legado de strings.
 
 use std::{
     io::{BufRead, BufReader, Write},
@@ -32,7 +36,13 @@ use smithay::{
     wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
 };
 
-use crate::state::State;
+use crate::{
+    control_ipc::{
+        self, AppearanceInfo, ControlFrame, ControlMessage, ControlReply,
+        CONTROL_PROTOCOL_VERSION,
+    },
+    state::State,
+};
 
 /// Caminho do socket de controle para o socket Wayland `socket_name`.
 pub fn socket_path(socket_name: &str) -> Option<PathBuf> {
@@ -78,11 +88,87 @@ fn serve(stream: UnixStream, state: &mut State) -> std::io::Result<()> {
     stream.set_write_timeout(Some(Duration::from_millis(100)))?;
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line)?;
-    let reply = handle(state, line.trim());
+    let line = line.trim();
+    // Quadro tipado (JSON, versionado) tem prioridade; senão, comando legado de string.
+    let reply = match control_ipc::parse_frame(line) {
+        Some(frame) => match handle_frame(state, frame) {
+            Some(reply) => reply,
+            None => handle(state, line).into(),
+        },
+        None => handle(state, line).into(),
+    };
     let mut stream = stream;
     stream.write_all(reply.as_bytes())?;
     stream.write_all(b"end\n")?;
     Ok(())
+}
+
+/// Processa um quadro tipado do cliente. Retorna `Some(resposta JSON)` quando o quadro
+/// é reconhecido, ou `None` para que o chamador tente o parsing legado de strings.
+fn handle_frame(state: &mut State, frame: ControlFrame) -> Option<String> {
+    if frame.version != CONTROL_PROTOCOL_VERSION {
+        return Some(
+            ControlReply::Error {
+                message: format!("protocolo versão {} não suportado (esperado {})", frame.version, CONTROL_PROTOCOL_VERSION),
+            }
+            .to_line(),
+        );
+    }
+    match frame.message {
+        ControlMessage::AppearanceQuery => {
+            let dark = state.config.dark;
+            let accent = mide::kit::accent_key();
+            let tint = mide::kit::tint_enabled();
+            let info = AppearanceInfo {
+                theme: if dark { "dark" } else { "light" }.into(),
+                accent,
+                dark,
+                tint,
+            };
+            Some(ControlReply::Appearance(info).to_line())
+        }
+        ControlMessage::WindowStyle { app, radius } => {
+            let app_id = app.strip_prefix("app:").unwrap_or(&app);
+            state.window_radius.insert(app_id.to_string(), radius.clamp(0, 40));
+            state.redraw = true;
+            Some(ControlReply::Ok.to_line())
+        }
+        ControlMessage::GlassRegions { namespace, regions } => {
+            let _legacy: Vec<_> = regions.iter().map(control_ipc::glass_region_to_legacy).collect();
+            if regions.is_empty() {
+                state.glass.remove(&namespace);
+            } else {
+                // Converte de volta ao formato legado interno do State (Rectangle, f32, f32).
+                let parsed: Vec<_> = regions
+                    .iter()
+                    .filter_map(|r| {
+                        let word = control_ipc::glass_region_to_legacy(r);
+                        parse_glass(&word)
+                    })
+                    .collect();
+                if !parsed.is_empty() {
+                    state.glass.insert(namespace, parsed);
+                } else {
+                    state.glass.remove(&namespace);
+                }
+            }
+            state.redraw = true;
+            Some(ControlReply::Ok.to_line())
+        }
+    }
+}
+
+/// Serializa uma resposta tipada em uma única linha JSON.
+trait ToLine {
+    fn to_line(&self) -> String;
+}
+
+impl ToLine for ControlReply {
+    fn to_line(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|e| {
+            format!("{{\"op\":\"error\",\"args\":{{\"message\":\"serialização falhou: {e}\"}}}}")
+        })
+    }
 }
 
 /// Executa um comando e devolve a resposta (sem a linha `end`).

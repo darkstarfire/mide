@@ -13,6 +13,7 @@ mod blur;
 mod clip;
 mod config;
 mod control;
+mod control_ipc;
 mod cursor;
 mod decorations;
 mod fullscreen;
