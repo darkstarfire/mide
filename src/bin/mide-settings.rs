@@ -2606,6 +2606,8 @@ struct Users {
     message: Option<(bool, String)>,
     avatars: HashMap<(PathBuf, u32), Option<Pixmap>>,
     sheet: Option<UserSheet>,
+    /// A folha de usuário está aberta (controla `ui.sheet`).
+    sheet_open: bool,
     add: Option<AddUser>,
     /// Confirmação de apagar: a conta e "apagar também a pasta pessoal".
     delete: Option<(mide::accounts::Account, bool)>,
@@ -2625,6 +2627,20 @@ struct UserSheet {
     /// Foto nova escolhida (vale ao clicar em OK).
     icon: Option<PathBuf>,
     chooser: Option<mide::kit::FileChooser>,
+}
+
+/// Ação a aplicar após o fechamento da folha de usuário (Tahoe sheet).
+enum ResultAction {
+    KeepOpen(UserSheet),
+    Delete(mide::accounts::Account),
+    Closed {
+        account: mide::accounts::Account,
+        name: String,
+        hint: String,
+        admin: bool,
+        icon: Option<PathBuf>,
+        changed: bool,
+    },
 }
 
 /// Folha de adicionar um usuário.
@@ -2668,6 +2684,7 @@ impl Users {
             message: None,
             avatars: HashMap::new(),
             sheet: None,
+            sheet_open: false,
             add: None,
             delete: None,
             login_message_on: !message.is_empty(),
@@ -3060,32 +3077,47 @@ impl Settings {
         });
     }
 
-    /// Folha de um usuário, por cima da janela inteira.
+    /// Folha de um usuário, por cima da janela inteira (Tahoe sheet).
     fn user_sheet(&mut self, ui: &mut Ui) {
-        let Some(mut sheet) = self.users.sheet.take() else {
-            return;
-        };
-        if let Some(chooser) = sheet.chooser.as_mut() {
-            match chooser.show(ui) {
-                Some(mide::kit::Choice::Chosen(path)) => {
-                    sheet.icon = Some(path);
-                    sheet.chooser = None;
-                }
-                Some(mide::kit::Choice::Cancelled) => sheet.chooser = None,
-                None => {}
-            }
-            ui.request_repaint();
-            self.users.sheet = Some(sheet);
+        // Abre a folha se há um usuário selecionado.
+        if self.users.sheet.is_some() {
+            self.users.sheet_open = true;
+        }
+        if !self.users.sheet_open {
             return;
         }
-        let k = mide::ui::draw::scale();
-        let px = (AVATAR_LARGE * k).round() as u32;
-        let photo = sheet.icon.clone().or_else(|| sheet.account.icon.clone()).and_then(|p| self.users.avatar(&p, px));
-        let mut close = ui.input().key(Key::Escape);
-        let (mut ok, mut change_picture, mut delete) = (false, false, false);
-        let display = if sheet.name.trim().is_empty() { sheet.account.login.clone() } else { sheet.name.clone() };
-        let others = !sheet.account.current;
-        ui.modal(460.0, |ui| {
+        let mut sheet = match self.users.sheet.take() {
+            Some(s) => s,
+            None => {
+                self.users.sheet_open = false;
+                return;
+            }
+        };
+        // Estado compartilhado com o closure do sheet (FnOnce não permite retorno direto).
+        use std::cell::RefCell;
+        let result = RefCell::new(None as Option<ResultAction>);
+        let mut keep_open = true;
+        let mut sheet_open = self.users.sheet_open;
+        ui.sheet(&mut sheet_open, 460.0, |ui| {
+            if let Some(chooser) = sheet.chooser.as_mut() {
+                match chooser.show(ui) {
+                    Some(mide::kit::Choice::Chosen(path)) => {
+                        sheet.icon = Some(path);
+                        sheet.chooser = None;
+                    }
+                    Some(mide::kit::Choice::Cancelled) => sheet.chooser = None,
+                    None => {}
+                }
+                ui.request_repaint();
+                return;
+            }
+            let k = mide::ui::draw::scale();
+            let px = (AVATAR_LARGE * k).round() as u32;
+            let photo = sheet.icon.clone().or_else(|| sheet.account.icon.clone()).and_then(|p| self.users.avatar(&p, px));
+            let mut close = ui.input().key(Key::Escape);
+            let (mut ok, mut change_picture, mut delete) = (false, false, false);
+            let display = if sheet.name.trim().is_empty() { sheet.account.login.clone() } else { sheet.name.clone() };
+            let others = !sheet.account.current;
             let mut rect = (0.0, 0.0, 0.0, 0.0);
             ui.custom(AVATAR_LARGE, |_, r| rect = r);
             ui.paint_text(|pixmap, text, _| paint_avatar(pixmap, text, photo.as_ref(), &display, rect.0 + (rect.2 - AVATAR_LARGE) / 2.0, rect.1, AVATAR_LARGE));
@@ -3123,49 +3155,70 @@ impl Settings {
                     None => {}
                 });
             });
-        });
-        if change_picture {
-            let images = mide::kit::Filter { name: tr!("Images").into_owned(), patterns: vec![mide::kit::Pattern::Mime("image/*".into())] };
-            let pictures = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Pictures"));
-            sheet.chooser = Some(mide::kit::FileChooser::open(&tr!("Choose a Picture"), pictures.as_deref().filter(|p| p.is_dir())).filters(vec![images], 0));
-            self.users.sheet = Some(sheet);
-            return;
-        }
-        if delete {
-            self.users.delete = Some((sheet.account.clone(), false));
-            return;
-        }
-        if ok {
-            let a = sheet.account.clone();
-            let (name, hint, admin, icon) = (sheet.name.trim().to_string(), sheet.hint.trim().to_string(), sheet.admin, sheet.icon.clone());
-            let changed = name != a.real_name || hint != a.hint || (others && admin != a.admin) || icon.is_some();
-            if changed {
-                self.users.run("conta mudada", move || {
-                    if let Some(icon) = &icon {
-                        mide::accounts::set_icon(&a, icon)?;
-                    }
-                    if name != a.real_name {
-                        mide::accounts::set_real_name(&a, &name)?;
-                    }
-                    if hint != a.hint {
-                        mide::accounts::set_password_hint(&a, &hint)?;
-                    }
-                    if others && admin != a.admin {
-                        mide::accounts::set_admin(&a, admin)?;
-                    }
-                    Ok(())
-                });
+            // Processa o resultado dentro do closure.
+            if change_picture {
+                let images = mide::kit::Filter { name: tr!("Images").into_owned(), patterns: vec![mide::kit::Pattern::Mime("image/*".into())] };
+                let pictures = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Pictures"));
+                sheet.chooser = Some(mide::kit::FileChooser::open(&tr!("Choose a Picture"), pictures.as_deref().filter(|p| p.is_dir())).filters(vec![images], 0));
+                *result.borrow_mut() = Some(ResultAction::KeepOpen(sheet));
+                keep_open = false;
+                return;
             }
-            ui.blur();
-            ui.request_repaint();
-            return;
+            if delete {
+                let account = sheet.account.clone();
+                *result.borrow_mut() = Some(ResultAction::Delete(account));
+                keep_open = false;
+                return;
+            }
+            if ok || close {
+                let a = sheet.account.clone();
+                let (name, hint, admin, icon) = (sheet.name.trim().to_string(), sheet.hint.trim().to_string(), sheet.admin, sheet.icon.clone());
+                let changed = name != a.real_name || hint != a.hint || (others && admin != a.admin) || icon.is_some();
+                *result.borrow_mut() = Some(ResultAction::Closed { account: a, name, hint, admin, icon, changed });
+                keep_open = false;
+            }
+        });
+        // Fecha a folha se necessário.
+        if !keep_open {
+            sheet_open = false;
         }
-        if close {
-            ui.blur();
-            ui.request_repaint();
-            return;
+        // Copia de volta para o estado do Users.
+        self.users.sheet_open = sheet_open;
+        // Aplica o resultado.
+        if let Some(action) = result.take() {
+            match action {
+                ResultAction::KeepOpen(s) => {
+                    self.users.sheet = Some(s);
+                    self.users.sheet_open = true;
+                }
+                ResultAction::Delete(account) => {
+                    self.users.delete = Some((account, false));
+                    self.users.sheet = None;
+                }
+                ResultAction::Closed { account, name, hint, admin, icon, changed } => {
+                    self.users.sheet = None;
+                    if changed {
+                        self.users.run("conta mudada", move || {
+                            if let Some(icon) = &icon {
+                                mide::accounts::set_icon(&account, icon)?;
+                            }
+                            if name != account.real_name {
+                                mide::accounts::set_real_name(&account, &name)?;
+                            }
+                            if hint != account.hint {
+                                mide::accounts::set_password_hint(&account, &hint)?;
+                            }
+                            if admin != account.admin {
+                                mide::accounts::set_admin(&account, admin)?;
+                            }
+                            Ok(())
+                        });
+                    }
+                    ui.blur();
+                    ui.request_repaint();
+                }
+            }
         }
-        self.users.sheet = Some(sheet);
     }
 
     /// Confirmação de apagar um usuário.
