@@ -547,6 +547,10 @@ impl App for Monitor {
             let mut select = None;
             let mut open_info = None;
             ui.at(x, top, w, |ui| {
+                if rows.is_empty() {
+                    ui.empty_state("process-stop-symbolic", &tr!("No Processes"), &tr!("No processes match the current filter."));
+                    return;
+                }
                 if let Some(c) = ui.list_header(&tr!("Process Name"), &col_refs, sort) {
                     sort = if sort.0 == c { (c, !sort.1) } else { (c, c == 0) };
                 }

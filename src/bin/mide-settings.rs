@@ -198,6 +198,8 @@ struct Settings {
     screen_selected: usize,
     /// Mudanças aplicadas esperando confirmação: quando foram aplicadas e as anteriores.
     screens_revert: Option<(std::time::Instant, Vec<Display>)>,
+    /// Posição do divisor do split_view na seção Monitores (pontos do painel esquerdo).
+    displays_split: f32,
     /// Busca na lista de atalhos.
     shortcut_query: String,
     /// Idiomas instalados (`locale -a`), lidos ao abrir Idioma e região.
@@ -258,6 +260,7 @@ impl Settings {
             screens: Vec::new(),
             screen_selected: 0,
             screens_revert: None,
+            displays_split: 400.0,
             shortcut_query: String::new(),
             locales: Vec::new(),
             closed_groups: match settings_file::get("settings", "shortcuts_closed") {
@@ -1142,7 +1145,7 @@ impl Settings {
                 let (name, about) = bar_item_text(key, label, detail);
                 if ui.switch_detail(&name, &about, &mut on).changed() {
                     // À mostra é o padrão: grava só quando esconde.
-                    let value = if on { None } else { Some(Value::Bool(false)) };
+                    let value = if on { Some(Value::Bool(true)) } else { Some(Value::Bool(false)) };
                     match settings_file::set("bar", key, value) {
                         Ok(()) => tracing::info!("barra superior: {label} {}", if on { "à mostra" } else { "escondido" }),
                         Err(err) => tracing::warn!("item da barra não gravado: {err}"),
@@ -1159,56 +1162,71 @@ impl Settings {
         ui.title(&tr!("Appearance"));
         let options = [tr!("Light").into_owned(), tr!("Dark").into_owned()];
         let mut chosen = usize::from(mide::kit::system_dark());
-        ui.card(|ui| {
-            if ui.dropdown(&tr!("Appearance"), &options, &mut chosen).changed() {
-                let value = (chosen == 1).then(|| Value::Text("dark".into()));
-                match settings_file::set("appearance", "theme", value) {
-                    Ok(()) => {
-                        tracing::info!("aparência: {}", options[chosen]);
-                        ask_compositor("reload");
-                        mide::appearance::apply(true);
+        // Cor de destaque (botões, seleção, interruptores, deslizantes), como no Mac.
+        let dark = mide::kit::system_dark();
+        let names: Vec<String> = mide::kit::ACCENTS.iter().map(|(key, name, ..)| accent_name(key, name)).collect();
+        let colors: Vec<(mide::kit::Rgba, &str)> = mide::kit::ACCENTS
+            .iter()
+            .zip(&names)
+            .map(|((_, _, light, dim), name)| {
+                let c = if dark { dim } else { light };
+                ([c[0], c[1], c[2], 255], name.as_str())
+            })
+            .collect();
+        let current = mide::kit::accent_key();
+        let mut accent = mide::kit::ACCENTS.iter().position(|(k, ..)| *k == current).unwrap_or(0);
+        // Interface na cor escolhida, como os Macs coloridos: janelas, menus e vidro.
+        let mut tint = mide::kit::tint_enabled();
+        // Divisão arrastável: esquerda = aparência + destaque, direita = interface na cor.
+        let mut left_w = self.displays_split.clamp(200.0, 400.0);
+        let mut right_w = 0.0;
+        let split_resp = ui.split_view(42, true, &mut left_w, &mut right_w, 180.0, 200.0,
+            |ui| {
+                // Esquerda: aparência (claro/escuro) e cor de destaque.
+                ui.card(|ui| {
+                    if ui.dropdown(&tr!("Appearance"), &options, &mut chosen).changed() {
+                        let value = (chosen == 1).then(|| Value::Text("dark".into()));
+                        match settings_file::set("appearance", "theme", value) {
+                            Ok(()) => {
+                                tracing::info!("aparência: {}", options[chosen]);
+                                ask_compositor("reload");
+                                mide::appearance::apply(true);
+                            }
+                            Err(err) => tracing::warn!("aparência não gravada: {err}"),
+                        }
                     }
-                    Err(err) => tracing::warn!("aparência não gravada: {err}"),
-                }
-            }
-            // Cor de destaque (botões, seleção, interruptores, deslizantes), como no Mac.
-            let dark = mide::kit::system_dark();
-            let names: Vec<String> = mide::kit::ACCENTS.iter().map(|(key, name, ..)| accent_name(key, name)).collect();
-            let colors: Vec<(mide::kit::Rgba, &str)> = mide::kit::ACCENTS
-                .iter()
-                .zip(&names)
-                .map(|((_, _, light, dim), name)| {
-                    let c = if dark { dim } else { light };
-                    ([c[0], c[1], c[2], 255], name.as_str())
-                })
-                .collect();
-            let current = mide::kit::accent_key();
-            let mut accent = mide::kit::ACCENTS.iter().position(|(k, ..)| *k == current).unwrap_or(0);
-            if ui.color_choice(&tr!("Accent color"), &colors, &mut accent).changed() {
-                let key = mide::kit::ACCENTS[accent].0;
-                // Azul é o padrão: grava só as outras.
-                match settings_file::set("appearance", "accent", (key != "blue").then(|| Value::Text(key.into()))) {
-                    Ok(()) => {
-                        tracing::info!("aparência: cor de destaque {key}");
-                        // O vidro do compositor (barra, dock, menus) tinge com a cor nova.
-                        ask_compositor("reload");
+                    if ui.color_choice(&tr!("Accent color"), &colors, &mut accent).changed() {
+                        let key = mide::kit::ACCENTS[accent].0;
+                        // Azul é o padrão: grava só as outras.
+                        match settings_file::set("appearance", "accent", (key != "blue").then(|| Value::Text(key.into()))) {
+                            Ok(()) => {
+                                tracing::info!("aparência: cor de destaque {key}");
+                                // O vidro do compositor (barra, dock, menus) tinge com a cor nova.
+                                ask_compositor("reload");
+                            }
+                            Err(err) => tracing::warn!("cor de destaque não gravada: {err}"),
+                        }
                     }
-                    Err(err) => tracing::warn!("cor de destaque não gravada: {err}"),
-                }
-            }
-            // Interface na cor escolhida, como os Macs coloridos: janelas, menus e vidro.
-            let mut tint = mide::kit::tint_enabled();
-            if ui.switch_detail(&tr!("Color the interface"), &tr!("Windows, menus and glass with a hint of the chosen color"), &mut tint).changed() {
-                // Ligado é o padrão: grava só quando desliga.
-                match settings_file::set("appearance", "tint", (!tint).then_some(Value::Bool(false))) {
-                    Ok(()) => {
-                        tracing::info!("aparência: interface na cor {}", if tint { "ligado" } else { "desligado" });
-                        ask_compositor("reload");
+                });
+            },
+            |ui| {
+                // Direita: interface na cor escolhida.
+                ui.card(|ui| {
+                    if ui.switch_detail(&tr!("Color the interface"), &tr!("Windows, menus and glass with a hint of the chosen color"), &mut tint).changed() {
+                        // Ligado é o padrão: grava só quando desliga.
+                        match settings_file::set("appearance", "tint", (!tint).then_some(Value::Bool(false))) {
+                            Ok(()) => {
+                                tracing::info!("aparência: interface na cor {}", if tint { "ligado" } else { "desligado" });
+                                ask_compositor("reload");
+                            }
+                            Err(err) => tracing::warn!("vidro tingido não gravado: {err}"),
+                        }
                     }
-                    Err(err) => tracing::warn!("vidro tingido não gravado: {err}"),
-                }
-            }
-        });
+                });
+            },
+        );
+        // Guarda a posição do divisor para a próxima abertura.
+        self.displays_split = left_w;
         ui.note(&tr!("Default, Graphite, White and Black keep the original look; the other colors also color the interface."));
         ui.note(&tr!("mide apps, the menu bar and the Dock change immediately. GTK and Qt apps follow light or dark when they are opened."));
     }
@@ -1220,7 +1238,7 @@ impl Settings {
                 let mut on = effect_on(key);
                 if ui.switch_detail(&mide::i18n::tr(label), &mide::i18n::tr(detail), &mut on).changed() {
                     // Ligado é o padrão: grava só quando desliga, e apaga a chave ao religar.
-                    let value = if on { None } else { Some(Value::Bool(false)) };
+                    let value = if on { Some(Value::Bool(true)) } else { Some(Value::Bool(false)) };
                     match settings_file::set("effects", key, value) {
                         Ok(()) => {
                             tracing::info!("efeito {key}: {}", if on { "ligado" } else { "desligado" });
@@ -2606,6 +2624,8 @@ struct Users {
     message: Option<(bool, String)>,
     avatars: HashMap<(PathBuf, u32), Option<Pixmap>>,
     sheet: Option<UserSheet>,
+    /// A folha de usuário está aberta (controla `ui.sheet`).
+    sheet_open: bool,
     add: Option<AddUser>,
     /// Confirmação de apagar: a conta e "apagar também a pasta pessoal".
     delete: Option<(mide::accounts::Account, bool)>,
@@ -2625,6 +2645,20 @@ struct UserSheet {
     /// Foto nova escolhida (vale ao clicar em OK).
     icon: Option<PathBuf>,
     chooser: Option<mide::kit::FileChooser>,
+}
+
+/// Ação a aplicar após o fechamento da folha de usuário (Tahoe sheet).
+enum ResultAction {
+    KeepOpen(UserSheet),
+    Delete(mide::accounts::Account),
+    Closed {
+        account: mide::accounts::Account,
+        name: String,
+        hint: String,
+        admin: bool,
+        icon: Option<PathBuf>,
+        changed: bool,
+    },
 }
 
 /// Folha de adicionar um usuário.
@@ -2668,6 +2702,7 @@ impl Users {
             message: None,
             avatars: HashMap::new(),
             sheet: None,
+            sheet_open: false,
             add: None,
             delete: None,
             login_message_on: !message.is_empty(),
@@ -3060,32 +3095,47 @@ impl Settings {
         });
     }
 
-    /// Folha de um usuário, por cima da janela inteira.
+    /// Folha de um usuário, por cima da janela inteira (Tahoe sheet).
     fn user_sheet(&mut self, ui: &mut Ui) {
-        let Some(mut sheet) = self.users.sheet.take() else {
-            return;
-        };
-        if let Some(chooser) = sheet.chooser.as_mut() {
-            match chooser.show(ui) {
-                Some(mide::kit::Choice::Chosen(path)) => {
-                    sheet.icon = Some(path);
-                    sheet.chooser = None;
-                }
-                Some(mide::kit::Choice::Cancelled) => sheet.chooser = None,
-                None => {}
-            }
-            ui.request_repaint();
-            self.users.sheet = Some(sheet);
+        // Abre a folha se há um usuário selecionado.
+        if self.users.sheet.is_some() {
+            self.users.sheet_open = true;
+        }
+        if !self.users.sheet_open {
             return;
         }
-        let k = mide::ui::draw::scale();
-        let px = (AVATAR_LARGE * k).round() as u32;
-        let photo = sheet.icon.clone().or_else(|| sheet.account.icon.clone()).and_then(|p| self.users.avatar(&p, px));
-        let mut close = ui.input().key(Key::Escape);
-        let (mut ok, mut change_picture, mut delete) = (false, false, false);
-        let display = if sheet.name.trim().is_empty() { sheet.account.login.clone() } else { sheet.name.clone() };
-        let others = !sheet.account.current;
-        ui.modal(460.0, |ui| {
+        let mut sheet = match self.users.sheet.take() {
+            Some(s) => s,
+            None => {
+                self.users.sheet_open = false;
+                return;
+            }
+        };
+        // Estado compartilhado com o closure do sheet (FnOnce não permite retorno direto).
+        use std::cell::RefCell;
+        let result = RefCell::new(None as Option<ResultAction>);
+        let mut keep_open = true;
+        let mut sheet_open = self.users.sheet_open;
+        ui.sheet(&mut sheet_open, 460.0, |ui| {
+            if let Some(chooser) = sheet.chooser.as_mut() {
+                match chooser.show(ui) {
+                    Some(mide::kit::Choice::Chosen(path)) => {
+                        sheet.icon = Some(path);
+                        sheet.chooser = None;
+                    }
+                    Some(mide::kit::Choice::Cancelled) => sheet.chooser = None,
+                    None => {}
+                }
+                ui.request_repaint();
+                return;
+            }
+            let k = mide::ui::draw::scale();
+            let px = (AVATAR_LARGE * k).round() as u32;
+            let photo = sheet.icon.clone().or_else(|| sheet.account.icon.clone()).and_then(|p| self.users.avatar(&p, px));
+            let mut close = ui.input().key(Key::Escape);
+            let (mut ok, mut change_picture, mut delete) = (false, false, false);
+            let display = if sheet.name.trim().is_empty() { sheet.account.login.clone() } else { sheet.name.clone() };
+            let others = !sheet.account.current;
             let mut rect = (0.0, 0.0, 0.0, 0.0);
             ui.custom(AVATAR_LARGE, |_, r| rect = r);
             ui.paint_text(|pixmap, text, _| paint_avatar(pixmap, text, photo.as_ref(), &display, rect.0 + (rect.2 - AVATAR_LARGE) / 2.0, rect.1, AVATAR_LARGE));
@@ -3123,49 +3173,70 @@ impl Settings {
                     None => {}
                 });
             });
-        });
-        if change_picture {
-            let images = mide::kit::Filter { name: tr!("Images").into_owned(), patterns: vec![mide::kit::Pattern::Mime("image/*".into())] };
-            let pictures = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Pictures"));
-            sheet.chooser = Some(mide::kit::FileChooser::open(&tr!("Choose a Picture"), pictures.as_deref().filter(|p| p.is_dir())).filters(vec![images], 0));
-            self.users.sheet = Some(sheet);
-            return;
-        }
-        if delete {
-            self.users.delete = Some((sheet.account.clone(), false));
-            return;
-        }
-        if ok {
-            let a = sheet.account.clone();
-            let (name, hint, admin, icon) = (sheet.name.trim().to_string(), sheet.hint.trim().to_string(), sheet.admin, sheet.icon.clone());
-            let changed = name != a.real_name || hint != a.hint || (others && admin != a.admin) || icon.is_some();
-            if changed {
-                self.users.run("conta mudada", move || {
-                    if let Some(icon) = &icon {
-                        mide::accounts::set_icon(&a, icon)?;
-                    }
-                    if name != a.real_name {
-                        mide::accounts::set_real_name(&a, &name)?;
-                    }
-                    if hint != a.hint {
-                        mide::accounts::set_password_hint(&a, &hint)?;
-                    }
-                    if others && admin != a.admin {
-                        mide::accounts::set_admin(&a, admin)?;
-                    }
-                    Ok(())
-                });
+            // Processa o resultado dentro do closure.
+            if change_picture {
+                let images = mide::kit::Filter { name: tr!("Images").into_owned(), patterns: vec![mide::kit::Pattern::Mime("image/*".into())] };
+                let pictures = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Pictures"));
+                sheet.chooser = Some(mide::kit::FileChooser::open(&tr!("Choose a Picture"), pictures.as_deref().filter(|p| p.is_dir())).filters(vec![images], 0));
+                *result.borrow_mut() = Some(ResultAction::KeepOpen(sheet));
+                keep_open = false;
+                return;
             }
-            ui.blur();
-            ui.request_repaint();
-            return;
+            if delete {
+                let account = sheet.account.clone();
+                *result.borrow_mut() = Some(ResultAction::Delete(account));
+                keep_open = false;
+                return;
+            }
+            if ok || close {
+                let a = sheet.account.clone();
+                let (name, hint, admin, icon) = (sheet.name.trim().to_string(), sheet.hint.trim().to_string(), sheet.admin, sheet.icon.clone());
+                let changed = name != a.real_name || hint != a.hint || (others && admin != a.admin) || icon.is_some();
+                *result.borrow_mut() = Some(ResultAction::Closed { account: a, name, hint, admin, icon, changed });
+                keep_open = false;
+            }
+        });
+        // Fecha a folha se necessário.
+        if !keep_open {
+            sheet_open = false;
         }
-        if close {
-            ui.blur();
-            ui.request_repaint();
-            return;
+        // Copia de volta para o estado do Users.
+        self.users.sheet_open = sheet_open;
+        // Aplica o resultado.
+        if let Some(action) = result.take() {
+            match action {
+                ResultAction::KeepOpen(s) => {
+                    self.users.sheet = Some(s);
+                    self.users.sheet_open = true;
+                }
+                ResultAction::Delete(account) => {
+                    self.users.delete = Some((account, false));
+                    self.users.sheet = None;
+                }
+                ResultAction::Closed { account, name, hint, admin, icon, changed } => {
+                    self.users.sheet = None;
+                    if changed {
+                        self.users.run("conta mudada", move || {
+                            if let Some(icon) = &icon {
+                                mide::accounts::set_icon(&account, icon)?;
+                            }
+                            if name != account.real_name {
+                                mide::accounts::set_real_name(&account, &name)?;
+                            }
+                            if hint != account.hint {
+                                mide::accounts::set_password_hint(&account, &hint)?;
+                            }
+                            if admin != account.admin {
+                                mide::accounts::set_admin(&account, admin)?;
+                            }
+                            Ok(())
+                        });
+                    }
+                    ui.blur();
+                    ui.request_repaint();
+                }
+            }
         }
-        self.users.sheet = Some(sheet);
     }
 
     /// Confirmação de apagar um usuário.
@@ -3400,3 +3471,31 @@ mod tests {
         assert!(missing.is_empty(), "sem tradução em locales/pt_BR/settings.po: {missing:?}");
     }
 }
+
+    /// Os switches não oscilam: grava o valor real de `on`, não remove a chave para
+    /// o padrão. Se gravar `true`, ler de volta deve retornar `true`.
+    #[test]
+    fn efeito_nao_oscila_ao_ligar() {
+        let key = "test_nao_oscila_ligar";
+        // Limpa qualquer valor anterior
+        let _ = settings_file::set("effects", key, Some(Value::Bool(false)));
+        assert!(!effect_on(key), "deve começar desligado");
+
+        // Liga: grava true
+        assert!(settings_file::set("effects", key, Some(Value::Bool(true))).is_ok());
+        assert!(effect_on(key), "deve permanecer ligado após gravar true");
+
+        // Desliga: grava false
+        assert!(settings_file::set("effects", key, Some(Value::Bool(false))).is_ok());
+        assert!(!effect_on(key), "deve permanecer desligado após gravar false");
+
+        // Liga novamente: grava true
+        assert!(settings_file::set("effects", key, Some(Value::Bool(true))).is_ok());
+        assert!(effect_on(key), "deve permanecer ligado após gravar true novamente");
+
+        // Limpeza
+        let _ = settings_file::set("effects", key, None);
+    }
+
+
+

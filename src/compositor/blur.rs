@@ -237,10 +237,12 @@ impl Blur {
             return None;
         }
         // A cor do tingido também conta: trocada nas Configurações, o vidro é refeito (e
-        // ganha outra identidade, para o rastreador de dano redesenhá-lo).
+        // ganha outra identidade, para o rastreador de dano redesenhá-lo). O tamanho da
+        // saída também entra na assinatura: uma tela que muda de escala/resolução não
+        // reusa um desfoque calculado para o tamanho antigo.
         let key = key ^ glass.to_bits() as u64 ^ tint_key();
         if let Some((k, texture, size, id)) = self.regions.borrow().get(name) {
-            if *k == key {
+            if *k == key && *size == out_size {
                 return Some((texture.clone(), *size, id.clone()));
             }
         }

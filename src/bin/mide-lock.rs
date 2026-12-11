@@ -140,6 +140,12 @@ fn test_password() -> Option<String> {
 
 
 
+/// Depois de tantos segundos sem interação (teclado, mouse, toque) e sem nada dinâmico
+/// (senha sendo conferida, campo balançando, dica, mensagem), a tela de bloqueia pede
+/// menos quadros e fica quieta até o próximo evento de entrada. Evita o redesenho
+/// periódico do relógio com a tela já apagada (DPMS/idle).
+const IDLE_QUIET: u64 = 30;
+
 struct Lock {
     login: String,
     name: String,
@@ -151,6 +157,12 @@ struct Lock {
     shake: Option<Instant>,
     /// Senhas recusadas seguidas (a dica aparece na terceira, como no Mac).
     failures: u32,
+    /// Última interação do usuário (tecla, clique, toque). Usado para parar de pedir
+    /// quadros periódicos quando a tela está bloqueada e quieta há muito tempo.
+    last_interaction: Instant,
+    /// Está no modo quieto (sem quadros periódicos do relógio). Só muda quando entra ou
+    /// sai, para logar a transição uma vez.
+    quiet: bool,
     account: lockscreen::Account,
     options: LoginOptions,
     avatars: Avatars,
@@ -170,6 +182,8 @@ impl Lock {
             message: None,
             shake: None,
             failures: 0,
+            last_interaction: Instant::now(),
+            quiet: false,
             account,
             options: LoginOptions::load(),
             avatars: Avatars::default(),
@@ -215,9 +229,36 @@ impl App for Lock {
             self.failures += 1;
             self.shake = Some(Instant::now());
         }
-        // O relógio anda (na virada do minuto); o campo balança por meio segundo.
-        ui.wake_after(lockscreen::next_redraw());
+        // Interação do usuário (tecla, clique, toque): marca o momento para que a tela
+        // de bloqueio volte a pedir quadros periódicos depois de quieta por muito tempo.
+        let input = ui.input();
+        if !input.keys.is_empty() || input.released || input.secondary || input.pointer.is_some() {
+            self.last_interaction = Instant::now();
+        }
+        // O campo balança por meio segundo quando a senha é recusada.
         let shaking = self.shake.is_some_and(|t| t.elapsed() < Duration::from_millis(450));
+        // Há algo dinâmico a mostrar (senha sendo conferida, campo balançando, dica de
+        // senha, mensagem) ou interação recente: pede o próximo quadro do relógio. Sem
+        // nada disso, fica quieto até o próximo evento de entrada (economia de CPU com
+        // a tela bloqueada e apagada).
+        let dynamic = self.checking.is_some()
+            || shaking
+            || self.message.is_some()
+            || (self.failures >= 3 && self.options.password_hints && !self.account.hint.trim().is_empty())
+            || self.last_interaction.elapsed() < Duration::from_secs(IDLE_QUIET);
+        // Loga a transição para/sair do modo quieto (métrica simples de redução de
+        // trabalho ocioso: com a tela bloqueada e quieta, deixa de pedir quadros
+        // periódicos do relógio/bateria/Wi-Fi).
+        let now_quiet = !dynamic;
+        if now_quiet && !self.quiet {
+            tracing::info!("mide-lock: modo quieto ativado (sem quadros periódicos; tela bloqueada há {:.0}s sem interação)", self.last_interaction.elapsed().as_secs_f32());
+        } else if dynamic && self.quiet {
+            tracing::info!("mide-lock: saindo do modo quieto (interação do usuário)");
+        }
+        self.quiet = now_quiet;
+        if dynamic {
+            ui.wake_after(lockscreen::next_redraw());
+        }
         if shaking {
             ui.request_tick();
         }

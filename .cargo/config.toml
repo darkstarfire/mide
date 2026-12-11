@@ -1,0 +1,5 @@
+# Patch de desenvolvimento: usa o mide-ui local em vez da revisão do GitHub,
+# para validar as novas APIs (controle tipado, cache de aparência, animação)
+# antes de publicar o submódulo.
+[patch."https://github.com/darkstarfire/mide-ui"]
+mide-ui = { path = "mide-ui" }

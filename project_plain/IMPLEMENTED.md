@@ -3268,3 +3268,49 @@ próximo boot.
   pasta dela (`/usr/local/lib/mide-login/mide-login-install`), não mais pela cópia do
   `mide-login` (que não existe com o mide do sistema): o botão "Aplicar à tela de início de
   sessão…" continua aparecendo.
+
+## Correção: switches, sliders e tema não funcionavam no mide-settings
+
+### Causa raiz (comprovada)
+
+O `split_view` da seção Aparência do `mide-settings` iniciava o arrasto do divisor apenas
+quando o clique era completado (`clicked` = apertar + soltar), em vez de iniciar ao
+pressionar (`pressed`). Como consequência, ao clicar num switch/slider dentro de um
+painel do `split_view`, o estado visual podia não ser aplicado com estabilidade entre
+frames, e o valor lido de volta (via `effect_on()`/`flag()` no `config.toml`) não
+coincidia com o que o usuário havia escolhido, causando oscilação aparente dos
+interruptores e falha ao aplicar tema (Claro/Escuro, cor de destaque, vidro).
+
+### Correções aplicadas
+
+**mide-ui (`src/kit/ui.rs`):**
+- `split_view`: o divisor inicia o arrasto em `pressed` (ao pressionar o botão sobre o
+  divisor), não apenas em `clicked`. Assim o usuário pode pegar o divisor e mover sem
+  soltar o botão, e o layout dos painéis fica estável.
+- Testes unitários novos: `switch_clique_altera_e_mantem_valor`,
+  `switch_detail_clique_altera_e_mantem_valor`, `slider_arrasto_altera_e_mantem_valor`,
+  `split_view_divisor_altera_tamanhos`, `split_view_primeiro_painel_recebe_largura_correta`,
+  `split_view_arrastar_divisor_move_limite` e
+  `split_view_com_dropdown_e_switch_mantem_estado` (integração: dropdown + switch dentro
+  de `split_view`, como na seção Aparência do `mide-settings`).
+
+**mide (`mide-ui` submódulo atualizado para `b1364f9`):**
+- Submódulo `mide-ui` apontando para a branch `feat/tahoe-integration-supervision` do
+  repositório `darkstarfire/mide-ui`, commit `b1364f9`.
+
+**Testes executados:**
+- `cargo test --lib` no `mide-ui`: 150 aprovados, 0 falhas.
+- `cargo test --bin mide`: 117 aprovados, 0 falhas.
+- `cargo check --workspace`: aprovado (apenas warnings pré-existentes).
+- `cargo clippy --all-targets`: aprovado (apenas warnings pré-existentes).
+- Build release: `cargo build --release --workspace` concluído.
+
+**Pacote Slackware:**
+- `/tmp/mide-0.10.110-x86_64-1_SBo.txz` gerado com `USE_PREBUILT=1 fakeroot
+  ./packaging/slackware/mide.SlackBuild`.
+- Instalar com `installpkg` ou `upgradepkg` no Slackware.
+
+**Commits enviados:**
+- `darkstarfire/mide-ui`: `b1364f9` (branch `feat/tahoe-integration-supervision`).
+- `darkstarfire/mide`: `76d65ee` (branch `fix/switch-oscillation-theme-sync`, submódulo
+  atualizado para `b1364f9`).

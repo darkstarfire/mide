@@ -11,9 +11,9 @@ path = "src/compositor/main.rs"
 
 [dependencies]
 # O framework de apps nativos (janelas, componentes no visual do Tahoe), projeto à
-# parte: github.com/fabioaacarneiro/mide-ui. Para mexer nele junto com o mide, veja
+# parte: github.com/darkstarfire/mide-ui. Para mexer nele junto com o mide, veja
 # "Desenvolver o mide-ui junto" no ANNOTATIONS_OF_AGENT.md.
-mide-ui = { git = "https://github.com/fabioaacarneiro/mide-ui", branch = "main" }
+mide-ui = { git = "https://github.com/darkstarfire/mide-ui", branch = "main" }
 chrono = "0.4"
 cosmic-text = "0.19"
 freedesktop-desktop-entry = "0.8"

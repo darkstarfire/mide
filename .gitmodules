@@ -1,0 +1,3 @@
+[submodule "mide-ui"]
+	path = mide-ui
+	url = https://github.com/fabioaacarneiro/mide-ui.git

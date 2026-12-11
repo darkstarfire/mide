@@ -1,0 +1,223 @@
+#!/bin/sh
+# SlackBuild script para o mide (Mac Inspired Desktop Environment)
+# Padrão SlackBuilds.org (SBo).
+#
+# mide: ambiente de desktop completo inspirado no macOS Tahoe,
+# construído em Rust sobre Wayland (Smithay 0.7.0).
+#
+# Homepage: https://github.com/darkstarfire/mide
+
+# -----------------------------------------------------------------------------
+# Variáveis padrão do SlackBuilds.org
+# -----------------------------------------------------------------------------
+PRGNAM=mide
+VERSION=${VERSION:-$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n1)}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_SBo}
+PKGTYPE=${PKGTYPE:-txz}
+TMP=${TMP:-/tmp/SBo}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+
+# Arquitetura (Slackware padrão)
+if [ -z "$ARCH" ]; then
+  case "$(uname -m)" in
+    i?86) ARCH=i586 ;;
+    arm*) ARCH=arm ;;
+    *)    ARCH=$(uname -m) ;;
+  esac
+fi
+
+# -----------------------------------------------------------------------------
+# Sanity checks
+# -----------------------------------------------------------------------------
+set -e
+
+# Guarda o diretório raiz do repositório (onde está o Cargo.toml)
+REPO_ROOT="$(pwd)"
+
+if [ ! -f "$REPO_ROOT/Cargo.toml" ]; then
+  echo "Erro: execute este SlackBuild a partir da raiz do repositório do mide."
+  exit 1
+fi
+
+if [ ! -x "$REPO_ROOT/target/release/mide" ] && [ "$USE_PREBUILT" != "1" ]; then
+  echo "Erro: $REPO_ROOT/target/release/mide não encontrado."
+  echo "Rode 'cargo build --release --workspace' ou defina USE_PREBUILT=1 se os"
+  echo "binários já estiverem prontos."
+  exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# Preparação do diretório de staging
+# -----------------------------------------------------------------------------
+rm -rf "$PKG"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+
+# Cria o diretório da versão no TMP (padrão SBo)
+rm -rf "$TMP/$PRGNAM-$VERSION"
+mkdir -p "$TMP/$PRGNAM-$VERSION"
+
+# -----------------------------------------------------------------------------
+# Build (apenas se USE_PREBUILT não estiver definido)
+# -----------------------------------------------------------------------------
+if [ "$USE_PREBUILT" != "1" ]; then
+  echo "==> Compilando o mide em modo release (cargo build --release --workspace) ..."
+  cd "$REPO_ROOT"
+  cargo build --release --workspace
+  cd "$TMP/$PRGNAM-$VERSION"
+else
+  echo "==> USE_PREBUILT=1: pulando compilação, usando binários já existentes em target/release/ ..."
+fi
+
+# -----------------------------------------------------------------------------
+# Instalação dos binários em $PKG/usr/bin/
+# -----------------------------------------------------------------------------
+echo "==> Instalando binários em $PKG/usr/bin/ ..."
+mkdir -p "$PKG/usr/bin"
+
+# Lista dos binários essenciais do mide (compilados em target/release/)
+BINARIOS="mide mide-about mide-askpass mide-bar mide-calculator mide-chooser \
+  mide-code mide-ctl mide-desktop mide-disks mide-dock mide-files mide-install \
+  mide-keyboard mide-launcher mide-lock mide-login mide-logs mide-monitor \
+  mide-new mide-notifications mide-player mide-polkit-agent mide-portal \
+  mide-screencast-picker mide-screenshot mide-screenshot-editor mide-search \
+  mide-settings mide-store mide-sudo mide-terminal mide-updates mide-writer"
+
+for bin in $BINARIOS; do
+  if [ -x "$REPO_ROOT/target/release/$bin" ]; then
+    install -m 0755 "$REPO_ROOT/target/release/$bin" "$PKG/usr/bin/$bin"
+  else
+    echo "Aviso: binário $bin não encontrado em target/release/, pulando."
+  fi
+done
+
+# Garante que o mide principal exista (essencial)
+if [ ! -x "$PKG/usr/bin/mide" ]; then
+  echo "Erro: binário principal 'mide' não foi instalado."
+  exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# Instala o wrapper da sessão Wayland (mide-session) ajustado para /usr/bin
+# -----------------------------------------------------------------------------
+echo "==> Instalando mide-session em $PKG/usr/bin/ ..."
+install -m 0755 -D "$REPO_ROOT/data/mide-session" "$PKG/usr/bin/mide-session"
+
+# -----------------------------------------------------------------------------
+# Instala o arquivo de sessão Wayland para o SDDM (e outros gerenciadores)
+# -----------------------------------------------------------------------------
+echo "==> Instalando mide.desktop em $PKG/usr/share/wayland-sessions/ ..."
+mkdir -p "$PKG/usr/share/wayland-sessions"
+sed 's|^Exec=.*|Exec=/usr/bin/mide-session|' "$REPO_ROOT/data/wayland-sessions/mide.desktop" \
+  > "$PKG/usr/share/wayland-sessions/mide.desktop"
+chmod 0644 "$PKG/usr/share/wayland-sessions/mide.desktop"
+
+# -----------------------------------------------------------------------------
+# Instala dados do mide em $PKG/usr/share/mide/
+# -----------------------------------------------------------------------------
+echo "==> Instalando dados em $PKG/usr/share/mide/ ..."
+mkdir -p "$PKG/usr/share/mide"
+
+# Ícones e fontes
+if [ -d "$REPO_ROOT/data/icons" ]; then
+  cp -r "$REPO_ROOT/data/icons" "$PKG/usr/share/mide/" 2>/dev/null || true
+fi
+if [ -d "$REPO_ROOT/data/fonts" ]; then
+  mkdir -p "$PKG/usr/share/mide/fonts"
+  install -m 0644 "$REPO_ROOT/data/fonts"/*.ttf "$PKG/usr/share/mide/fonts/" 2>/dev/null || true
+  [ -f "$REPO_ROOT/data/fonts/OFL.txt" ] && install -m 0644 "$REPO_ROOT/data/fonts/OFL.txt" "$PKG/usr/share/mide/fonts/" 2>/dev/null || true
+fi
+
+# Versão
+echo "$VERSION" > "$PKG/usr/share/mide/version"
+
+# -----------------------------------------------------------------------------
+# Instala portais e serviços D-Bus
+# -----------------------------------------------------------------------------
+echo "==> Instalando portais xdg-desktop-portal e serviços D-Bus ..."
+mkdir -p "$PKG/usr/share/xdg-desktop-portal/portals"
+mkdir -p "$PKG/usr/share/xdg-desktop-portal"
+mkdir -p "$PKG/usr/share/dbus-1/services"
+
+if [ -f "$REPO_ROOT/data/xdg-desktop-portal/portals/mide.portal" ]; then
+  install -m 0644 "$REPO_ROOT/data/xdg-desktop-portal/portals/mide.portal" \
+    "$PKG/usr/share/xdg-desktop-portal/portals/mide.portal"
+fi
+if [ -f "$REPO_ROOT/data/xdg-desktop-portal/mide-portals.conf" ]; then
+  install -m 0644 "$REPO_ROOT/data/xdg-desktop-portal/mide-portals.conf" \
+    "$PKG/usr/share/xdg-desktop-portal/mide-portals.conf"
+fi
+
+printf '[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.mide\nExec=/usr/bin/mide-portal --portal-only\n' \
+  > "$PKG/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.mide.service"
+chmod 0644 "$PKG/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.mide.service"
+
+# -----------------------------------------------------------------------------
+# Instala o arquivo de PAM da tela de bloqueio (como .new, tratado pelo doinst.sh)
+# -----------------------------------------------------------------------------
+echo "==> Instalando mide-lock.pam em $PKG/etc/pam.d/ ..."
+mkdir -p "$PKG/etc/pam.d"
+if [ -f "$REPO_ROOT/data/pam/mide-lock" ]; then
+  install -m 0644 "$REPO_ROOT/data/pam/mide-lock" "$PKG/etc/pam.d/mide-lock.new"
+fi
+
+# -----------------------------------------------------------------------------
+# Copia documentação para $PKG/usr/doc/$PRGNAM-$VERSION/
+# -----------------------------------------------------------------------------
+echo "==> Instalando documentação em $PKG/usr/doc/$PRGNAM-$VERSION/ ..."
+mkdir -p "$PKG/usr/doc/$PRGNAM-$VERSION"
+
+for doc in README.md README* LICENSE LICENSE* CLAUDE.md CONTEXT.md project_plain/CONTEXT.md project_plain/IMPLEMENTED.md project_plain/TESTS.md docs/tahoe.md docs/design.md docs/hidpi-chromebook.md docs/mide-ui.md; do
+  if [ -f "$REPO_ROOT/$doc" ]; then
+    cp -a "$REPO_ROOT/$doc" "$PKG/usr/doc/$PRGNAM-$VERSION/"
+  fi
+done
+
+# Copia o próprio SlackBuild para a documentação (padrão SBo)
+cp "$REPO_ROOT/packaging/slackware/$PRGNAM.SlackBuild" "$PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild"
+
+# -----------------------------------------------------------------------------
+# Ajusta permissões e ownership
+# -----------------------------------------------------------------------------
+echo "==> Ajustando permissões ..."
+# chown pode falhar se não rodando como root/fakeroot; a propriedade final
+# é corrigida no pacote via tar --owner=root --group=root abaixo.
+chown -R root:root "$PKG" 2>/dev/null || true
+find "$PKG" -perm 777 -exec chmod 755 {} \; 2>/dev/null || true
+find "$PKG" -perm 664 -exec chmod 644 {} \; 2>/dev/null || true
+find "$PKG" -perm 600 -exec chmod 644 {} \; 2>/dev/null || true
+
+# Remove binários de símbolos/debug (.d) se houver
+find "$PKG" -name '*.d' -delete 2>/dev/null || true
+
+# Strip nos binários ELF (se strip estiver disponível)
+if command -v strip >/dev/null 2>&1; then
+  echo "==> Fazendo strip nos binários ..."
+  find "$PKG/usr/bin" -type f -exec file {} \; | grep -i "ELF" | cut -d: -f1 | \
+    xargs -r strip --strip-unneeded 2>/dev/null || true
+fi
+
+# -----------------------------------------------------------------------------
+# Gera o pacote .txz
+# -----------------------------------------------------------------------------
+echo "==> Gerando o pacote $PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE ..."
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE" 2>/dev/null || {
+  echo "Aviso: makepkg não disponível, gerando .txz manualmente com tar ..."
+  rm -f "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"
+  tar --owner=root --group=root -Jcf "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE" \
+    install usr etc 2>/dev/null || \
+    tar --owner=root --group=root -Jcf "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE" \
+      usr etc
+}
+
+echo ""
+echo "========================================================================"
+echo "Pacote gerado com sucesso:"
+echo "  $OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.$PKGTYPE"
+echo ""
+echo "Instale com:"
+echo "  # installpkg /tmp/mide-0.10.110-x86_64-1_SBo.txz"
+echo "  # (ou upgradepkg para atualizar, removepkg para remover)"
+echo "========================================================================"
